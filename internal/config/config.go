@@ -21,28 +21,35 @@ type AIConfig struct {
 	FAQ            bool   `yaml:"faq"`
 }
 
+const (
+	ModeQuick = "quick"
+	ModeDeep  = "deep"
+)
+
 type CacheConfig struct {
 	Path string        `yaml:"path"`
 	TTL  time.Duration `yaml:"ttl"`
 }
 
 type Config struct {
-	Version       string             `yaml:"-"`
-	DefaultMode   string             `yaml:"default_mode"`
-	DefaultPolicy string             `yaml:"default_policy"`
-	AI            AIConfig           `yaml:"ai"`
-	Cache         CacheConfig        `yaml:"cache"`
-	Secrets       secret.Config      `yaml:"secrets"`
-	Checks        map[string]bool    `yaml:"checks"`
-	Multipliers   map[string]float64 `yaml:"multipliers"`
+	Version          string             `yaml:"-"`
+	DefaultMode      string             `yaml:"default_mode"`
+	DefaultPolicy    string             `yaml:"default_policy"`
+	ScorecardTimeout time.Duration      `yaml:"scorecard_timeout"`
+	AI               AIConfig           `yaml:"ai"`
+	Cache            CacheConfig        `yaml:"cache"`
+	Secrets          secret.Config      `yaml:"secrets"`
+	Checks           map[string]bool    `yaml:"checks"`
+	Multipliers      map[string]float64 `yaml:"multipliers"`
 }
 
 func Default() Config {
 	cacheDir := cacheBaseDir()
 	return Config{
-		Version:       version.Short(),
-		DefaultMode:   "quick",
-		DefaultPolicy: "balanced",
+		Version:          version.Short(),
+		DefaultMode:      ModeQuick,
+		DefaultPolicy:    "balanced",
+		ScorecardTimeout: 30 * time.Second,
 		AI: AIConfig{
 			Enabled:        false,
 			LLM:            "openai://gpt-4o",

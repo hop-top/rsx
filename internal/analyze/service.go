@@ -39,6 +39,10 @@ func New(cfg config.Config, store *cache.Store, b bus.Bus, l *llm.Client, ghToke
 		gh:    gh.New(ghToken),
 		bus:   b,
 		llm:   l,
+		scorecard: security.ScorecardCollector{
+			GitHubToken: ghToken,
+			Timeout:     cfg.ScorecardTimeout,
+		},
 	}
 }
 
@@ -63,15 +67,17 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 		return model.AnalysisResult{}, err
 	}
 	result.Mode = mode
-	if checks, err := s.scorecard.Collect(ctx, result.Repo.URL); err == nil && len(checks) > 0 {
-		result.Security.Checks = append(result.Security.Checks, checks...)
-		result.Evidence = append(result.Evidence, model.Evidence{
-			Type:       "scorecard",
-			Key:        "checks",
-			Value:      fmt.Sprintf("%d", len(checks)),
-			Source:     "scorecard-cli",
-			Confidence: 0.9,
-		})
+	if mode != config.ModeQuick {
+		if checks, err := s.scorecard.Collect(ctx, result.Repo.URL); err == nil && len(checks) > 0 {
+			result.Security.Checks = append(result.Security.Checks, checks...)
+			result.Evidence = append(result.Evidence, model.Evidence{
+				Type:       "scorecard",
+				Key:        "checks",
+				Value:      fmt.Sprintf("%d", len(checks)),
+				Source:     "scorecard-cli",
+				Confidence: 0.9,
+			})
+		}
 	}
 	score.Build(&result)
 	result.Policy = policy.Apply(&result, policy.BuiltIn(profile))
@@ -231,7 +237,7 @@ func guessRepoFromPackage(dep model.DependencyRef) string {
 
 func FreshMode(mode string) string {
 	if mode == "" {
-		return "quick"
+		return config.ModeQuick
 	}
 	return mode
 }

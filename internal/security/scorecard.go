@@ -3,21 +3,51 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"hop.top/rsx/internal/model"
 )
 
-type ScorecardCollector struct{}
+// DefaultScorecardTimeout is the fallback when no timeout is configured.
+const DefaultScorecardTimeout = 30 * time.Second
 
-func (ScorecardCollector) Collect(ctx context.Context, repoURL string) ([]model.SecurityCheck, error) {
+type ScorecardCollector struct {
+	GitHubToken string
+	Timeout     time.Duration
+}
+
+func (sc ScorecardCollector) timeout() time.Duration {
+	if sc.Timeout > 0 {
+		return sc.Timeout
+	}
+	return DefaultScorecardTimeout
+}
+
+func (sc ScorecardCollector) Collect(ctx context.Context, repoURL string) ([]model.SecurityCheck, error) {
 	if _, err := exec.LookPath("scorecard"); err != nil {
+		slog.Debug("scorecard not installed, skipping")
 		return nil, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, sc.timeout())
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "scorecard", "--repo="+repoURL, "--format=json", "--show-details")
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(os.Interrupt)
+	}
+	if sc.GitHubToken != "" {
+		cmd.Env = filterEnv("GITHUB_TOKEN")
+		cmd.Env = append(cmd.Env, "GITHUB_TOKEN="+sc.GitHubToken)
+	}
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			slog.Warn("scorecard timed out", "repo", repoURL, "timeout", sc.timeout())
+		}
 		return nil, err
 	}
 	var payload struct {
@@ -48,4 +78,17 @@ func (ScorecardCollector) Collect(ctx context.Context, repoURL string) ([]model.
 		})
 	}
 	return checks, nil
+}
+
+// filterEnv returns os.Environ() without entries matching the given key.
+func filterEnv(key string) []string {
+	prefix := key + "="
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		if !strings.HasPrefix(e, prefix) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
