@@ -15,7 +15,16 @@ func newConfigCmd(app *App) *cobra.Command {
 		Short: "Manage local configuration",
 	}
 
-	initCmd := &cobra.Command{
+	cmd.AddCommand(
+		newConfigInitCmd(app),
+		newConfigSetCmd(app),
+		newConfigShowCmd(app),
+	)
+	return cmd
+}
+
+func newConfigInitCmd(app *App) *cobra.Command {
+	return &cobra.Command{
 		Use:   "init",
 		Short: "Interactive configuration setup",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -47,6 +56,46 @@ func newConfigCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.AddCommand(initCmd)
-	return cmd
+}
+
+func newConfigSetCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "set <key> <value>",
+		Short: "Set a configuration value",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key, value := args[0], args[1]
+			if err := config.SetKey(key, value); err != nil {
+				return err
+			}
+			fmt.Printf("Configured %s = %s\n", key, value)
+			return nil
+		},
+	}
+}
+
+func newConfigShowCmd(app *App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "show",
+		Short: "Show current configuration",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			fmt.Printf("GitHub Token: %s\n", mask(cfg.GitHubToken))
+			fmt.Printf("OpenAI Key:   %s\n", mask(cfg.OpenAIKey))
+			fmt.Printf("Default Mode: %s\n", cfg.DefaultMode)
+			fmt.Printf("Default Policy: %s\n", cfg.DefaultPolicy)
+			fmt.Printf("AI Enabled:   %v\n", cfg.AI.Enabled)
+			return nil
+		},
+	}
+}
+
+func mask(s string) string {
+	if len(s) <= 8 {
+		return "****"
+	}
+	return s[:4] + "****" + s[len(s)-4:]
 }

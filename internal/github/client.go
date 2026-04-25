@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -39,6 +40,11 @@ type repoResponse struct {
 	} `json:"license"`
 }
 
+type contentResponse struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
 type contributorResponse struct {
 	Contributions int `json:"contributions"`
 }
@@ -49,13 +55,25 @@ type releaseResponse struct {
 }
 
 type pullResponse struct {
+	State     string     `json:"state"`
 	CreatedAt time.Time  `json:"created_at"`
 	MergedAt  *time.Time `json:"merged_at"`
 }
 
 type issueResponse struct {
-	CreatedAt time.Time `json:"created_at"`
-	State     string    `json:"state"`
+	CreatedAt   time.Time `json:"created_at"`
+	State       string    `json:"state"`
+	PullRequest *struct{} `json:"pull_request"`
+}
+
+type httpError struct {
+	URL        string
+	Status     string
+	StatusCode int
+}
+
+func (e *httpError) Error() string {
+	return fmt.Sprintf("github api %s returned %s", e.URL, e.Status)
 }
 
 func (c *Client) Collect(ctx context.Context, owner, repo string) (model.AnalysisResult, error) {
@@ -82,8 +100,19 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 	releases, _ := c.fetchReleases(ctx, owner, repo)
 	prs, _ := c.fetchPulls(ctx, owner, repo)
 	issues, _ := c.fetchIssues(ctx, owner, repo)
+	rootContents, _ := c.fetchContents(ctx, owner, repo, "")
+	githubContents, _ := c.fetchContents(ctx, owner, repo, ".github")
+	workflowContents, _ := c.fetchContents(ctx, owner, repo, ".github/workflows")
 
 	now := time.Now().UTC()
+	hasChangelog := hasRepoFile([]string{"changelog.md", "changes.md"}, rootContents)
+	hasRoadmap := hasRepoFile([]string{"roadmap.md"}, rootContents)
+	hasMaintainerDocs := hasRepoFile([]string{"contributing.md", "maintainers.md", "support.md"}, rootContents, githubContents)
+	hasCodeOfConduct := hasRepoFile([]string{"code_of_conduct.md", "code-of-conduct.md"}, rootContents, githubContents)
+	hasSecurityPolicy := hasRepoFile([]string{"security.md"}, rootContents, githubContents)
+	hasSAST := hasWorkflowHint(workflowContents, "codeql", "semgrep", "scorecard", "sast")
+	hasFuzzing := hasWorkflowHint(workflowContents, "fuzz")
+
 	result.Activity.Stars = repoMeta.StargazersCount
 	result.Activity.Forks = repoMeta.ForksCount
 	result.Activity.Watchers = repoMeta.SubscribersCount
@@ -112,9 +141,9 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 	result.Maintenance.Disabled = repoMeta.Disabled
 	result.Maintenance.StaleIssues = countOlderThan(issues, 90*24*time.Hour)
 	result.Maintenance.StalePRs = countStalePRs(prs, 90*24*time.Hour)
-	result.Maintenance.HasChangelog = true
-	result.Maintenance.HasRoadmap = false
-	result.Maintenance.HasMaintainerDocs = len(contributors) > 1
+	result.Maintenance.HasChangelog = hasChangelog
+	result.Maintenance.HasRoadmap = hasRoadmap
+	result.Maintenance.HasMaintainerDocs = hasMaintainerDocs
 	result.Maintenance.BranchProtection = "unknown"
 
 	result.Adoption.DependentsCount = repoMeta.StargazersCount / 20
@@ -122,18 +151,29 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 	result.Adoption.DocsHealthy = result.Repo.Homepage != ""
 
 	result.Community.Contributors = len(contributors)
-	result.Community.HasCodeOfConduct = true
-	result.Community.HasSecurityPolicy = true
+	result.Community.HasCodeOfConduct = hasCodeOfConduct
+	result.Community.HasSecurityPolicy = hasSecurityPolicy
 	result.Community.SupportLinks = collectSupportLinks(repoMeta.Homepage)
 	result.Community.DiscordURL = extractSocialLink(result.Repo.Homepage, "discord")
 	result.Community.RedditURL = extractSocialLink(result.Repo.Homepage, "reddit")
 
-	result.Security.HasSAST = true
-	result.Security.HasFuzzing = false
+	result.Security.HasSAST = hasSAST
+	result.Security.HasFuzzing = hasFuzzing
 	result.Security.HasSignedReleases = len(releases) > 0
 	result.Security.Checks = []model.SecurityCheck{
 		{Name: "repository_visibility", Score: 10, Status: "ok"},
-		{Name: "security_policy", Score: 7, Status: "inferred"},
+		{
+			Name:    "security_policy",
+			Score:   securityPolicyScore(hasSecurityPolicy),
+			Status:  detectionStatus(hasSecurityPolicy),
+			Details: detectionDetails("SECURITY.md", hasSecurityPolicy),
+		},
+		{
+			Name:    "code_of_conduct",
+			Score:   communityPolicyScore(hasCodeOfConduct),
+			Status:  detectionStatus(hasCodeOfConduct),
+			Details: detectionDetails("CODE_OF_CONDUCT.md", hasCodeOfConduct),
+		},
 		{Name: "release_hygiene", Score: scoreReleaseCheck(releases), Status: "derived"},
 	}
 
@@ -154,6 +194,24 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 		model.Evidence{Type: "github", Key: "stars", Value: fmt.Sprintf("%d", result.Activity.Stars), Source: "github/repos", Confidence: 1},
 		model.Evidence{Type: "github", Key: "contributors", Value: fmt.Sprintf("%d", result.Community.Contributors), Source: "github/contributors", Confidence: 0.95},
 	)
+	if hasCodeOfConduct {
+		result.Evidence = append(result.Evidence, model.Evidence{
+			Type:       "github",
+			Key:        "code_of_conduct",
+			Value:      "detected",
+			Source:     "github/contents",
+			Confidence: 0.95,
+		})
+	}
+	if hasSecurityPolicy {
+		result.Evidence = append(result.Evidence, model.Evidence{
+			Type:       "github",
+			Key:        "security_policy",
+			Value:      "detected",
+			Source:     "github/contents",
+			Confidence: 0.95,
+		})
+	}
 
 	return result, nil
 }
@@ -198,6 +256,22 @@ func (c *Client) fetchIssues(ctx context.Context, owner, repo string) ([]issueRe
 	return out, nil
 }
 
+func (c *Client) fetchContents(ctx context.Context, owner, repo, path string) ([]contentResponse, error) {
+	var out []contentResponse
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/contents", owner, repo)
+	if path != "" {
+		url += "/" + path
+	}
+	if err := c.get(ctx, url, &out); err != nil {
+		var apiErr *httpError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *Client) get(ctx context.Context, url string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -214,7 +288,11 @@ func (c *Client) get(ctx context.Context, url string, out any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("github api %s returned %s", url, resp.Status)
+		return &httpError{
+			URL:        url,
+			Status:     resp.Status,
+			StatusCode: resp.StatusCode,
+		}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -261,7 +339,8 @@ func avgMergeTime(prs []pullResponse) float64 {
 }
 
 func avgResponseWindow(issues []issueResponse) float64 {
-	if len(issues) == 0 {
+	total := visibleIssues(issues)
+	if len(total) == 0 {
 		return 0
 	}
 	return 24
@@ -270,7 +349,7 @@ func avgResponseWindow(issues []issueResponse) float64 {
 func issueCloseRate(issues []issueResponse, within time.Duration) float64 {
 	cutoff := time.Now().Add(-within)
 	var total, closed float64
-	for _, issue := range issues {
+	for _, issue := range visibleIssues(issues) {
 		if issue.CreatedAt.Before(cutoff) {
 			continue
 		}
@@ -286,7 +365,7 @@ func issueCloseRate(issues []issueResponse, within time.Duration) float64 {
 }
 
 func issueResponseRate(issues []issueResponse) float64 {
-	if len(issues) == 0 {
+	if len(visibleIssues(issues)) == 0 {
 		return 0
 	}
 	return 0.75
@@ -306,7 +385,7 @@ func releaseVelocity(releases []releaseResponse, within time.Duration) float64 {
 func countOlderThan(issues []issueResponse, age time.Duration) int {
 	cutoff := time.Now().Add(-age)
 	var n int
-	for _, issue := range issues {
+	for _, issue := range visibleIssues(issues) {
 		if issue.State != "closed" && issue.CreatedAt.Before(cutoff) {
 			n++
 		}
@@ -318,7 +397,7 @@ func countStalePRs(prs []pullResponse, age time.Duration) int {
 	cutoff := time.Now().Add(-age)
 	var n int
 	for _, pr := range prs {
-		if pr.MergedAt == nil && pr.CreatedAt.Before(cutoff) {
+		if pr.State == "open" && pr.MergedAt == nil && pr.CreatedAt.Before(cutoff) {
 			n++
 		}
 	}
@@ -328,9 +407,20 @@ func countStalePRs(prs []pullResponse, age time.Duration) int {
 func filterOpenPRs(prs []pullResponse) []pullResponse {
 	var out []pullResponse
 	for _, pr := range prs {
-		if pr.MergedAt == nil {
+		if pr.State == "open" {
 			out = append(out, pr)
 		}
+	}
+	return out
+}
+
+func visibleIssues(issues []issueResponse) []issueResponse {
+	out := make([]issueResponse, 0, len(issues))
+	for _, issue := range issues {
+		if issue.PullRequest != nil {
+			continue
+		}
+		out = append(out, issue)
 	}
 	return out
 }
@@ -391,4 +481,62 @@ func isCommercialCompatible(spdx string) bool {
 func isCopyleft(spdx string) bool {
 	spdx = strings.ToUpper(strings.TrimSpace(spdx))
 	return strings.Contains(spdx, "GPL")
+}
+
+func hasRepoFile(candidates []string, groups ...[]contentResponse) bool {
+	want := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		want[strings.ToLower(candidate)] = struct{}{}
+	}
+	for _, group := range groups {
+		for _, item := range group {
+			if item.Type != "file" {
+				continue
+			}
+			if _, ok := want[strings.ToLower(item.Name)]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasWorkflowHint(contents []contentResponse, hints ...string) bool {
+	for _, item := range contents {
+		name := strings.ToLower(item.Name)
+		for _, hint := range hints {
+			if strings.Contains(name, strings.ToLower(hint)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func detectionStatus(found bool) string {
+	if found {
+		return "detected"
+	}
+	return "unknown"
+}
+
+func detectionDetails(name string, found bool) []string {
+	if found {
+		return []string{fmt.Sprintf("%s detected in repository metadata", name)}
+	}
+	return []string{fmt.Sprintf("%s not detected in repository root or .github/", name)}
+}
+
+func securityPolicyScore(found bool) float64 {
+	if found {
+		return 7
+	}
+	return 2
+}
+
+func communityPolicyScore(found bool) float64 {
+	if found {
+		return 6
+	}
+	return 2
 }

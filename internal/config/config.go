@@ -1,38 +1,44 @@
 package config
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
+
+	"hop.top/kit/go/core/config"
+	"hop.top/kit/go/core/xdg"
+	"hop.top/rsx/internal/version"
+	"gopkg.in/yaml.v3"
 )
 
 type AIConfig struct {
-	Enabled        bool `json:"enabled"`
-	Summary        bool `json:"summary"`
-	Recommendation bool `json:"recommendation"`
-	FAQ            bool `json:"faq"`
+	Enabled        bool `yaml:"enabled"`
+	Summary        bool `yaml:"summary"`
+	Recommendation bool `yaml:"recommendation"`
+	FAQ            bool `yaml:"faq"`
 }
 
 type CacheConfig struct {
-	Path string        `json:"path"`
-	TTL  time.Duration `json:"ttl"`
+	Path string        `yaml:"path"`
+	TTL  time.Duration `yaml:"ttl"`
 }
 
 type Config struct {
-	GitHubToken   string             `json:"github_token"`
-	OpenAIKey     string             `json:"openai_key"`
-	DefaultMode   string             `json:"default_mode"`
-	DefaultPolicy string             `json:"default_policy"`
-	AI            AIConfig           `json:"ai"`
-	Cache         CacheConfig        `json:"cache"`
-	Checks        map[string]bool    `json:"checks"`
-	Multipliers   map[string]float64 `json:"multipliers"`
+	Version       string             `yaml:"-"`
+	GitHubToken   string             `yaml:"github_token"`
+	OpenAIKey     string             `yaml:"openai_key"`
+	DefaultMode   string             `yaml:"default_mode"`
+	DefaultPolicy string             `yaml:"default_policy"`
+	AI            AIConfig           `yaml:"ai"`
+	Cache         CacheConfig        `yaml:"cache"`
+	Checks        map[string]bool    `yaml:"checks"`
+	Multipliers   map[string]float64 `yaml:"multipliers"`
 }
 
 func Default() Config {
 	cacheDir := cacheBaseDir()
 	return Config{
+		Version:       version.Short(),
 		DefaultMode:   "quick",
 		DefaultPolicy: "balanced",
 		AI: AIConfig{
@@ -52,72 +58,66 @@ func Default() Config {
 	}
 }
 
-func configPath() string {
-	if v := os.Getenv("RSX_CONFIG_PATH"); v != "" {
-		return v
+func configOptions() config.Options {
+	userPath, _ := xdg.ConfigDir("rsx")
+	return config.Options{
+		UserConfigPath: filepath.Join(userPath, "config.yaml"),
+		EnvOverride: func(v any) {
+			cfg := v.(*Config)
+			if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
+				cfg.GitHubToken = tok
+			}
+			if key := os.Getenv("OPENAI_API_KEY"); key != "" {
+				cfg.OpenAIKey = key
+				cfg.AI.Enabled = true
+			}
+			if path := os.Getenv("RSX_CACHE_PATH"); path != "" {
+				cfg.Cache.Path = path
+			}
+		},
 	}
-	configDir := configBaseDir()
-	return filepath.Join(configDir, "rsx", "config.json")
 }
 
 func Load() (Config, error) {
 	cfg := Default()
-	path := configPath()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			applyEnv(&cfg)
-			return cfg, nil
-		}
-		return cfg, err
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return cfg, err
-	}
-	applyEnv(&cfg)
-	return cfg, nil
+	err := config.Load(&cfg, configOptions())
+	return cfg, err
 }
 
 func Save(cfg Config) (string, error) {
-	path := configPath()
+	opts := configOptions()
+	path := opts.UserConfigPath
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+
+	// For saving the whole struct, we still use yaml.Marshal for now
+	// as kit/config.Set is for dotted keys.
+	// We use kit/config to Load, which is the important part for layering.
+	// But let's try to use kit/config.Set for SetKey below.
+	
+	// Implementation note: kit/config doesn't have a SaveFullStruct yet,
+	// so we use a simple write for the user config file.
+	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return "", err
 	}
+
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		return "", err
 	}
 	return path, nil
 }
 
-func applyEnv(cfg *Config) {
-	if v := os.Getenv("GITHUB_TOKEN"); v != "" {
-		cfg.GitHubToken = v
-	}
-	if v := os.Getenv("OPENAI_API_KEY"); v != "" {
-		cfg.OpenAIKey = v
-		cfg.AI.Enabled = true
-	}
-	if v := os.Getenv("RSX_CACHE_PATH"); v != "" {
-		cfg.Cache.Path = v
-	}
+func SetKey(key, value string) error {
+	return config.Set(key, value, config.ScopeUser, configOptions())
 }
 
 func cacheBaseDir() string {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return v
 	}
-	cacheDir, _ := os.UserCacheDir()
-	return cacheDir
-}
-
-func configBaseDir() string {
-	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
-		return v
-	}
-	configDir, _ := os.UserConfigDir()
-	return configDir
+	dir, _ := xdg.CacheDir("rsx")
+	return filepath.Dir(dir)
 }

@@ -2,6 +2,7 @@
 .idea/
 .vscode/
 bin/
+dist/
 coverage.out
 coverage.html
 *.db
