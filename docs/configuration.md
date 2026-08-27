@@ -41,6 +41,6 @@ active secret provider.
 The configuration can be overridden via command-line flags:
 
 - `--config path/to/config.yaml`: Use a specific config file.
-- `--policy profile-name`: Override the default policy for one command.
+- `--policy-profile profile-name`: Override the default policy for one command.
 - `--mode deep`: Override the analysis depth.
 - `--offline`: Disable all network access and rely only on cache.

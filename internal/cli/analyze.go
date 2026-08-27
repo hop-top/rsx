@@ -81,13 +81,13 @@ func newExplainCmd(app *App) *cobra.Command {
 	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
 	kitcli.SetTopLevelVerb(cmd)
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
-	cmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
+	cmd.Flags().StringVarP(&profile, "policy-profile", "P", app.Config.DefaultPolicy, "policy profile")
 	return cmd
 }
 
 func addAnalyzeFlags(cmd *cobra.Command, flags *analyzeFlagValues) {
 	cmd.Flags().StringVar(&flags.mode, "mode", flags.mode, "analysis mode: quick or deep")
-	cmd.Flags().StringVar(&flags.profile, "policy", flags.profile, "policy profile")
+	cmd.Flags().StringVarP(&flags.profile, "policy-profile", "P", flags.profile, "policy profile")
 	cmd.Flags().BoolVar(&flags.refresh, "refresh", false, "bypass cache")
 	cmd.Flags().BoolVar(&flags.asJSON, "json", false, "print JSON")
 	cmd.Flags().BoolVar(&flags.asMarkdown, "markdown", false, "print Markdown")
@@ -213,7 +213,7 @@ func newCompareCmd(app *App) *cobra.Command {
 	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
 	kitcli.SetTopLevelVerb(cmd)
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
-	cmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
+	cmd.Flags().StringVarP(&profile, "policy-profile", "P", app.Config.DefaultPolicy, "policy profile")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "bypass cache")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd

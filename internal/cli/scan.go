@@ -45,7 +45,7 @@ func newAuditCmd(app *App) *cobra.Command {
 	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
 	kitcli.SetTopLevelVerb(cmd)
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
-	cmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
+	cmd.Flags().StringVarP(&profile, "policy-profile", "P", app.Config.DefaultPolicy, "policy profile")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "bypass cache")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd

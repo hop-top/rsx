@@ -58,7 +58,7 @@ func newPolicyCmd(app *App) *cobra.Command {
 	kitcli.SetSideEffect(testCmd, kitcli.SideEffectRead)
 	kitcli.SetIdempotency(testCmd, kitcli.IdempotencyYes)
 	testCmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
-	testCmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
+	testCmd.Flags().StringVarP(&profile, "policy-profile", "P", app.Config.DefaultPolicy, "policy profile")
 	testCmd.Flags().BoolVar(&refresh, "refresh", false, "bypass cache")
 	testCmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	cmd.AddCommand(testCmd)
