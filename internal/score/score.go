@@ -177,12 +177,30 @@ func Build(result *model.AnalysisResult) {
 		"signed_releases":     boolAsScore(result.Security.HasSignedReleases),
 	})
 
+	Aggregate(result)
+	Summarize(result)
+}
+
+// Aggregate recomputes Overall as the weighted average of each
+// category's multiplied, clamped value. Category scores themselves
+// stay raw; multipliers only reweight the aggregation. A zero
+// multiplier counts as neutral so hand-built results aggregate sanely.
+func Aggregate(result *model.AnalysisResult) {
 	var total float64
-	for id, category := range result.Scores.Categories {
-		total += category.Score * weights[id]
+	for _, category := range result.Scores.Categories {
+		multiplier := category.Multiplier
+		if multiplier == 0 {
+			multiplier = 1
+		}
+		total += clamp(category.Score*multiplier) * category.Weight
 	}
 	result.Scores.Overall = round1(total)
+}
 
+// Summarize rewrites the deterministic summary from the current
+// scores; callers that change Overall after Build re-run it so the
+// summary never quotes a stale value.
+func Summarize(result *model.AnalysisResult) {
 	result.Summary.Deterministic = strings.TrimSpace(fmt.Sprintf(
 		"Overall score %.1f/10. Activity %.1f, maintenance %.1f, security %.1f, and license %.1f are the main decision signals.",
 		result.Scores.Overall,

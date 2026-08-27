@@ -2,9 +2,9 @@ package policy
 
 import (
 	"fmt"
-	"strings"
 
 	"hop.top/rsx/internal/model"
+	"hop.top/rsx/internal/score"
 )
 
 type Profile struct {
@@ -63,6 +63,9 @@ func Apply(result *model.AnalysisResult, profile Profile) model.PolicyResult {
 		ExitCode: 0,
 	}
 
+	// Multipliers reweight aggregation only: they are recorded on the
+	// category and folded into Overall by score.Aggregate below, while
+	// the rendered category score stays the raw measured value.
 	for id, multiplier := range profile.CategoryMultipliers {
 		if result.Scores.AppliedMultipliers == nil {
 			result.Scores.AppliedMultipliers = map[string]float64{}
@@ -70,7 +73,6 @@ func Apply(result *model.AnalysisResult, profile Profile) model.PolicyResult {
 		result.Scores.AppliedMultipliers[id] = multiplier
 		if category, ok := result.Scores.Categories[id]; ok {
 			category.Multiplier = multiplier
-			category.Score = clamp(category.Score * multiplier)
 			result.Scores.Categories[id] = category
 		}
 	}
@@ -87,9 +89,12 @@ func Apply(result *model.AnalysisResult, profile Profile) model.PolicyResult {
 	if profile.FailOnCriticalVulns && result.Security.CriticalVulnerabilities > 0 {
 		policy.Vetoes = append(policy.Vetoes, "critical vulnerabilities detected")
 	}
+	// Minimums gate on the raw category score — what the repository
+	// actually measured — never the multiplied value, so a profile
+	// demanding security >= 7 means real security >= 7.
 	for category, minimum := range profile.MinimumCategoryScores {
-		score, ok := result.Scores.Categories[category]
-		if ok && score.Score < minimum {
+		categoryScore, ok := result.Scores.Categories[category]
+		if ok && categoryScore.Score < minimum {
 			policy.Thresholds = append(policy.Thresholds, fmt.Sprintf("%s below minimum %.1f", category, minimum))
 		}
 	}
@@ -99,16 +104,7 @@ func Apply(result *model.AnalysisResult, profile Profile) model.PolicyResult {
 		policy.ExitCode = 3
 	}
 
-	result.Summary.Deterministic = strings.TrimSpace(result.Summary.Deterministic)
+	score.Aggregate(result)
+	score.Summarize(result)
 	return policy
-}
-
-func clamp(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 10 {
-		return 10
-	}
-	return v
 }
