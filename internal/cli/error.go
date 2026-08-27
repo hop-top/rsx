@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+
 	"hop.top/kit/go/console/cli"
 	"hop.top/kit/go/console/output"
 )
@@ -46,4 +48,23 @@ func NewConflictError(msg string) CodedError {
 
 func NewAuthError(msg string) CodedError {
 	return NewError(output.CodeUnauthorized, msg, cli.ExitAuth)
+}
+
+// exitCode extracts the canonical process exit code from err. Kit's
+// RunE middleware hands Execute the rendered *output.Error envelope
+// (typed errors implementing AsCLIError keep their coded ExitCode), so
+// unwrap to the envelope and exit with its code. Unstructured errors —
+// cobra parse failures and anything else without an envelope — default
+// to the generic 1, mirroring kit's own exitCodeFor.
+func exitCode(err error) int {
+	if err == nil {
+		return int(cli.ExitOK)
+	}
+	var ce interface{ AsCLIError() *output.Error }
+	if errors.As(err, &ce) {
+		if out := ce.AsCLIError(); out != nil && out.ExitCode != 0 {
+			return out.ExitCode
+		}
+	}
+	return int(cli.ExitError)
 }

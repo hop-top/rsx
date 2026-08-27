@@ -131,7 +131,9 @@ Markdown report.
 
 - `0`: success, or policy passed
 - `1`: runtime or configuration error
+- `2`: usage error (rejected flag or argument, `USAGE` envelope)
 - `3`: policy gate failed
+- `5`: authentication failure (repo host rejected the request, `UNAUTHORIZED` envelope)
 
 ## Current Limitations
 
