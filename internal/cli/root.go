@@ -188,7 +188,9 @@ func Execute() {
 	}
 
 	if err := root.Execute(context.Background()); err != nil {
-		// cli.Root already handles printing errors if they are not silent
-		os.Exit(1)
+		// cli.Root already handles printing errors if they are not silent.
+		// The rendered envelope carries the coded exit (UNAUTHORIZED=5,
+		// USAGE=2, ...); surface it instead of collapsing everything to 1.
+		os.Exit(exitCode(err))
 	}
 }
