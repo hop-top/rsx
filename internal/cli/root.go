@@ -46,7 +46,7 @@ func NewApp(v *viper.Viper) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	secrets, err := secret.Open(cfg.Secrets)
+	secrets, err := config.OpenSecrets(cfg)
 	if err != nil {
 		return nil, err
 	}

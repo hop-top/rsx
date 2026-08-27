@@ -10,11 +10,11 @@ import (
 	"hop.top/rsx/internal/config"
 )
 
-// runConfigSubcommand executes `rsx config <args...>` against a fresh
+// runConfigCmd executes `rsx config <args...>` against a fresh
 // command tree and returns stdout plus the execution error.
-func runConfigSubcommand(t *testing.T, args ...string) (string, error) {
+func runConfigCmd(t *testing.T, app *App, args ...string) (string, error) {
 	t.Helper()
-	cmd := newConfigCmd(&App{})
+	cmd := newConfigCmd(app)
 	buf := new(bytes.Buffer)
 	cmd.SetOut(buf)
 	cmd.SetErr(new(bytes.Buffer))
@@ -46,7 +46,7 @@ func TestConfigPathReportsLoadedFile(t *testing.T) {
 	}
 
 	// ...and `config path` must report the very same file.
-	out, err := runConfigSubcommand(t, "path")
+	out, err := runConfigCmd(t, &App{}, "path")
 	if err != nil {
 		t.Fatalf("config path: %v (output %q)", err, out)
 	}
@@ -61,7 +61,7 @@ func TestConfigPathsListsLoadChain(t *testing.T) {
 
 	cfgPath := filepath.Join(tmp, "rsx", "config.yaml")
 
-	out, err := runConfigSubcommand(t, "paths")
+	out, err := runConfigCmd(t, &App{}, "paths")
 	if err != nil {
 		t.Fatalf("config paths: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestConfigPathsListsLoadChain(t *testing.T) {
 func TestConfigPathErrorsWithoutConfigFile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
-	out, err := runConfigSubcommand(t, "path")
+	out, err := runConfigCmd(t, &App{}, "path")
 	if err == nil {
 		t.Fatalf("config path succeeded (%q), want no-config error", out)
 	}

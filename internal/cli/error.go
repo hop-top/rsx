@@ -47,3 +47,13 @@ func NewConflictError(msg string) CodedError {
 func NewAuthError(msg string) CodedError {
 	return NewError(output.CodeUnauthorized, msg, cli.ExitAuth)
 }
+
+// newSecretWriteError reports a failed secret-store write. Never
+// swallow these: a dropped token that exits 0 leaves the user
+// believing it was stored.
+func newSecretWriteError(what string, err error) CodedError {
+	e := NewError(output.CodeGeneric, "failed to store "+what, cli.ExitError)
+	e.Cause = err.Error()
+	e.Fix = "check secrets.backend in the rsx config and that the secret directory is writable"
+	return e
+}
