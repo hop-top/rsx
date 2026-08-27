@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/kit/go/console/output"
 	"hop.top/rsx/internal/model"
 )
 
@@ -18,8 +19,12 @@ type Client struct {
 }
 
 func New(token string) *Client {
+	return NewWithHTTPClient(token, &http.Client{Timeout: 15 * time.Second})
+}
+
+func NewWithHTTPClient(token string, hc *http.Client) *Client {
 	return &Client{
-		http:  &http.Client{Timeout: 15 * time.Second},
+		http:  hc,
 		token: token,
 	}
 }
@@ -76,6 +81,48 @@ func (e *httpError) Error() string {
 	return fmt.Sprintf("github api %s returned %s", e.URL, e.Status)
 }
 
+// AuthError marks a request GitHub rejected as unauthenticated or
+// unauthorized (401, or a non-rate-limit 403). It aborts collection
+// instead of degrading results: a rejected token fails every request,
+// so partial data would silently skew scores.
+type AuthError struct {
+	URL          string
+	StatusCode   int
+	TokenPresent bool
+}
+
+func (e *AuthError) Error() string {
+	if e.TokenPresent {
+		return fmt.Sprintf("github auth failed (HTTP %d) for %s: stored token rejected", e.StatusCode, e.URL)
+	}
+	return fmt.Sprintf("github auth failed (HTTP %d) for %s: no token configured", e.StatusCode, e.URL)
+}
+
+func (e *AuthError) AsCLIError() *output.Error {
+	fix := `store a token: rsx config set github_token "$(gh auth token)"`
+	if e.TokenPresent {
+		fix = `refresh the stored token: rsx config set github_token "$(gh auth token)"`
+	}
+	return &output.Error{
+		Code:         output.CodeUnauthorized,
+		Message:      e.Error(),
+		ExitCode:     5,
+		Cause:        "GitHub rejected the request; the stored token is likely missing, expired, or revoked",
+		SuggestedFix: fix,
+	}
+}
+
+// isRateLimited reports whether a 403 came from rate limiting rather
+// than a bad credential.
+func isRateLimited(resp *http.Response) bool {
+	return resp.Header.Get("X-Ratelimit-Remaining") == "0"
+}
+
+func isAuthError(err error) bool {
+	var authErr *AuthError
+	return errors.As(err, &authErr)
+}
+
 func (c *Client) Collect(ctx context.Context, owner, repo string) (model.AnalysisResult, error) {
 	var result model.AnalysisResult
 	result.ObservedAt = time.Now().UTC()
@@ -96,13 +143,37 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 		Disabled:    repoMeta.Disabled,
 	}
 
-	contributors, _ := c.fetchContributors(ctx, owner, repo)
-	releases, _ := c.fetchReleases(ctx, owner, repo)
-	prs, _ := c.fetchPulls(ctx, owner, repo)
-	issues, _ := c.fetchIssues(ctx, owner, repo)
-	rootContents, _ := c.fetchContents(ctx, owner, repo, "")
-	githubContents, _ := c.fetchContents(ctx, owner, repo, ".github")
-	workflowContents, _ := c.fetchContents(ctx, owner, repo, ".github/workflows")
+	// Sub-fetches stay best-effort for transient failures, but an auth
+	// rejection is systemic: every remaining call fails the same way, so
+	// abort instead of scoring on partial data.
+	contributors, err := c.fetchContributors(ctx, owner, repo)
+	if isAuthError(err) {
+		return result, err
+	}
+	releases, err := c.fetchReleases(ctx, owner, repo)
+	if isAuthError(err) {
+		return result, err
+	}
+	prs, err := c.fetchPulls(ctx, owner, repo)
+	if isAuthError(err) {
+		return result, err
+	}
+	issues, err := c.fetchIssues(ctx, owner, repo)
+	if isAuthError(err) {
+		return result, err
+	}
+	rootContents, err := c.fetchContents(ctx, owner, repo, "")
+	if isAuthError(err) {
+		return result, err
+	}
+	githubContents, err := c.fetchContents(ctx, owner, repo, ".github")
+	if isAuthError(err) {
+		return result, err
+	}
+	workflowContents, err := c.fetchContents(ctx, owner, repo, ".github/workflows")
+	if isAuthError(err) {
+		return result, err
+	}
 
 	now := time.Now().UTC()
 	hasChangelog := hasRepoFile([]string{"changelog.md", "changes.md"}, rootContents)
@@ -287,6 +358,14 @@ func (c *Client) get(ctx context.Context, url string, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized ||
+		(resp.StatusCode == http.StatusForbidden && !isRateLimited(resp)) {
+		return &AuthError{
+			URL:          url,
+			StatusCode:   resp.StatusCode,
+			TokenPresent: c.token != "",
+		}
+	}
 	if resp.StatusCode >= 300 {
 		return &httpError{
 			URL:        url,

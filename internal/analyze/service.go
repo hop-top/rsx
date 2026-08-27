@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -167,6 +168,13 @@ func (s *Service) Scan(ctx context.Context, path, mode, profile string, refresh 
 		seen[repoInput] = struct{}{}
 		analysis, err := s.Analyze(ctx, repoInput, mode, profile, refresh)
 		if err != nil {
+			// Auth rejection is systemic — every dependency fails the same
+			// way, and a scan over degraded data would report misleading
+			// scores. Fail the scan loudly instead.
+			var authErr *gh.AuthError
+			if errors.As(err, &authErr) {
+				return model.ScanResult{}, err
+			}
 			result.Unresolved = append(result.Unresolved, dep)
 			continue
 		}
