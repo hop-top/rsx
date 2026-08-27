@@ -17,7 +17,8 @@ func newConfigCmd(app *App) *cobra.Command {
 		Short: "Manage local configuration",
 	}
 
-	kitcliconfig.RegisterPathSubcommands(cmd, "rsx")
+	kitcliconfig.RegisterPathSubcommands(cmd, "rsx",
+		kitcliconfig.WithResolver(configPathResolver))
 
 	cmd.AddCommand(
 		newConfigInitCmd(app),
@@ -25,6 +26,19 @@ func newConfigCmd(app *App) *cobra.Command {
 		newConfigShowCmd(app),
 	)
 	return cmd
+}
+
+// configPathResolver adapts config.ResolvedPaths to the kit cli shape
+// so `rsx config path`/`paths` report exactly the chain config.Load
+// consults. rsx's chain has no cwd-dependent rungs, so the cwd
+// argument is unused.
+func configPathResolver(_ string) []kitcliconfig.ResolvedPath {
+	raw := config.ResolvedPaths()
+	out := make([]kitcliconfig.ResolvedPath, len(raw))
+	for i, r := range raw {
+		out[i] = kitcliconfig.ResolvedPath(r)
+	}
+	return out
 }
 
 func newConfigInitCmd(app *App) *cobra.Command {

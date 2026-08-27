@@ -90,6 +90,40 @@ func Load() (Config, error) {
 	return cfg, err
 }
 
+// ResolvedPaths returns the config resolution chain Load actually
+// consults, highest-precedence first. The chain is derived from the
+// same Options Load uses, so `rsx config path`/`paths` can never
+// drift from what Load reads: only slots configOptions populates
+// appear, and empty slots are skipped exactly as Load skips them.
+func ResolvedPaths() []config.ResolvedPath {
+	opts := configOptions()
+	rungs := []struct {
+		path   string
+		source string
+	}{
+		{opts.ProjectConfigPath, "project"},
+		{opts.UserConfigPath, "user"},
+		{opts.SystemConfigPath, "system"},
+	}
+	out := make([]config.ResolvedPath, 0, len(rungs))
+	for _, r := range rungs {
+		if r.path == "" {
+			continue
+		}
+		out = append(out, config.ResolvedPath{
+			Path:   r.path,
+			Source: r.source,
+			Exists: fileExists(r.path),
+		})
+	}
+	return out
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 func Save(cfg Config) (string, error) {
 	opts := configOptions()
 	path := opts.UserConfigPath
