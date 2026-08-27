@@ -42,6 +42,10 @@ type PolicyResult struct {
 	Thresholds []string `json:"thresholds,omitempty"`
 }
 
+// ActivitySignals carries measured activity data only. Signals that
+// would need comment timelines the collectors do not fetch (time to
+// first response, issue response rate) are deliberately absent:
+// zero-valued-or-absent beats fabricated.
 type ActivitySignals struct {
 	Stars                        int        `json:"stars" table:"Stars,priority=5"`
 	Forks                        int        `json:"forks" table:"Forks,priority=4"`
@@ -49,9 +53,7 @@ type ActivitySignals struct {
 	OpenIssues                   int        `json:"open_issues" table:"Issues,priority=5"`
 	OpenPRs                      int        `json:"open_prs" table:"PRs,priority=5"`
 	MergedPRVelocity30d          float64    `json:"merged_pr_velocity_30d"`
-	IssueResponseRate30d         float64    `json:"issue_response_rate_30d"`
 	IssueCloseRate30d            float64    `json:"issue_close_rate_30d"`
-	TimeToFirstResponseHours     float64    `json:"time_to_first_response_hours"`
 	TimeToMergeHours             float64    `json:"time_to_merge_hours"`
 	LatestAcceptedContributionAt *time.Time `json:"latest_accepted_contribution_at,omitempty"`
 	LatestMaintainerActivityAt   *time.Time `json:"latest_maintainer_activity_at,omitempty"`
@@ -79,7 +81,6 @@ type MaintenanceSignals struct {
 type AdoptionSignals struct {
 	DependentsCount     int      `json:"dependents_count" table:"Dependents,priority=4"`
 	PackageDownloads30d int      `json:"package_downloads_30d" table:"Downloads,priority=5"`
-	RegistryPackages    []string `json:"registry_packages,omitempty"`
 	DocsHealthy         bool     `json:"docs_healthy" table:"Docs,priority=3"`
 	NotableUsageHints   []string `json:"notable_usage_hints,omitempty"`
 }
@@ -123,13 +124,22 @@ type LicenseSignals struct {
 	RiskNotes            []string `json:"risk_notes,omitempty"`
 }
 
+// Evidence is one provenance record for a reported signal: where the
+// value came from, how much of the data was sampled, and how much to
+// trust it. Derived stand-ins are flagged Proxy with the derivation
+// spelled out in Method and a lowered Confidence. The additions over
+// the original shape (Method, SampleWindow, Proxy) are omitempty, so
+// existing consumers keep decoding.
 type Evidence struct {
-	Type       string     `json:"type" table:"Type,priority=8"`
-	Key        string     `json:"key" table:"Key,priority=7"`
-	Value      string     `json:"value" table:"Value,priority=9"`
-	Source     string     `json:"source" table:"Source,priority=6"`
-	ObservedAt *time.Time `json:"observed_at,omitempty" table:"Observed,priority=5"`
-	Confidence float64    `json:"confidence" table:"Conf,priority=4"`
+	Type         string     `json:"type" table:"Type,priority=8"`
+	Key          string     `json:"key" table:"Key,priority=7"`
+	Value        string     `json:"value" table:"Value,priority=9"`
+	Source       string     `json:"source" table:"Source,priority=6"`
+	Method       string     `json:"method,omitempty"`
+	SampleWindow string     `json:"sample_window,omitempty"`
+	Proxy        bool       `json:"proxy,omitempty" table:"Proxy,priority=3"`
+	ObservedAt   *time.Time `json:"observed_at,omitempty" table:"Observed,priority=5"`
+	Confidence   float64    `json:"confidence" table:"Conf,priority=4"`
 }
 
 type Summary struct {

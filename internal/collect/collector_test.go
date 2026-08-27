@@ -1,9 +1,12 @@
 package collect_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"hop.top/kit/go/integrations/repohost"
 	ghmock "hop.top/kit/go/integrations/repohost/github/mock"
@@ -83,6 +86,114 @@ func TestCollectPortableSignalsPerDriver(t *testing.T) {
 				t.Fatalf("expected only the portable visibility check, got %+v", result.Security.Checks)
 			}
 		})
+	}
+}
+
+// TestCollectDoesNotFabricateSignals pins the removal of the
+// constants and name-guesses that used to ship as measured JSON:
+// time-to-first-response (was hardcoded 24), issue response rate (was
+// hardcoded 0.75), and registry packages (was a repo-name substring
+// guess). None of them may reappear in the serialized output.
+func TestCollectDoesNotFabricateSignals(t *testing.T) {
+	t.Cleanup(ghmock.Reset)
+	c := collect.New(openMock(t, "github-mock"), nil)
+
+	result, err := c.Collect(context.Background(), baselineTarget("github", "github.com"))
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+
+	activityJSON, err := json.Marshal(result.Activity)
+	if err != nil {
+		t.Fatalf("marshal activity: %v", err)
+	}
+	for _, key := range []string{"time_to_first_response_hours", "issue_response_rate_30d"} {
+		if bytes.Contains(activityJSON, []byte(key)) {
+			t.Fatalf("fabricated signal %q resurfaced in activity JSON: %s", key, activityJSON)
+		}
+	}
+
+	adoptionJSON, err := json.Marshal(result.Adoption)
+	if err != nil {
+		t.Fatalf("marshal adoption: %v", err)
+	}
+	if bytes.Contains(adoptionJSON, []byte("registry_packages")) {
+		t.Fatalf("name-guessed registry_packages resurfaced in adoption JSON: %s", adoptionJSON)
+	}
+
+	for _, ev := range result.Evidence {
+		switch ev.Key {
+		case "time_to_first_response_hours", "issue_response_rate_30d", "registry_packages":
+			t.Fatalf("evidence claims removed signal %q", ev.Key)
+		}
+	}
+}
+
+// TestCollectEvidenceProvenance proves every portable signal ships an
+// evidence row with source, sample window, observation time, and a
+// proxy flag on derived stand-ins.
+func TestCollectEvidenceProvenance(t *testing.T) {
+	t.Cleanup(ghmock.Reset)
+	now := time.Now()
+	ghmock.SetPullRequests([]repohost.PullRequest{
+		{State: "merged", CreatedAt: now.Add(-30 * time.Hour), UpdatedAt: now.Add(-2 * time.Hour)},
+		{State: "open", CreatedAt: now.Add(-time.Hour)},
+	})
+	c := collect.New(openMock(t, "github-mock"), nil)
+
+	result, err := c.Collect(context.Background(), baselineTarget("github", "github.com"))
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if len(result.Evidence) == 0 {
+		t.Fatal("expected evidence rows for portable signals")
+	}
+
+	byKey := map[string]model.Evidence{}
+	for _, ev := range result.Evidence {
+		if ev.ObservedAt == nil || ev.ObservedAt.IsZero() {
+			t.Fatalf("evidence %q missing ObservedAt", ev.Key)
+		}
+		if ev.Source == "" {
+			t.Fatalf("evidence %q missing source", ev.Key)
+		}
+		if ev.Confidence <= 0 || ev.Confidence > 1 {
+			t.Fatalf("evidence %q has out-of-range confidence %v", ev.Key, ev.Confidence)
+		}
+		byKey[ev.Key] = ev
+	}
+
+	openPRs, ok := byKey["open_prs"]
+	if !ok {
+		t.Fatal("expected open_prs evidence")
+	}
+	if openPRs.SampleWindow == "" {
+		t.Fatal("open_prs evidence missing sample window")
+	}
+	if openPRs.Proxy {
+		t.Fatal("open_prs is measured, must not be proxy-marked")
+	}
+
+	cadence, ok := byKey["commit_cadence_30d"]
+	if !ok {
+		t.Fatal("expected commit_cadence_30d evidence")
+	}
+	if !cadence.Proxy {
+		t.Fatal("commit cadence is a merged-PR-velocity stand-in and must be proxy-marked")
+	}
+	if cadence.Method == "" {
+		t.Fatal("proxy evidence must spell out its derivation in Method")
+	}
+	if cadence.Confidence >= 0.8 {
+		t.Fatalf("proxy evidence must carry lowered confidence, got %v", cadence.Confidence)
+	}
+
+	maintainer, ok := byKey["latest_maintainer_activity_at"]
+	if !ok {
+		t.Fatal("expected latest_maintainer_activity_at evidence")
+	}
+	if !maintainer.Proxy || maintainer.Confidence >= 0.8 {
+		t.Fatalf("maintainer-activity stand-in must be proxy-marked at lowered confidence, got %+v", maintainer)
 	}
 }
 

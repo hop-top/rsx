@@ -77,11 +77,13 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 	if mode != config.ModeQuick {
 		if checks, err := s.scorecard.Collect(ctx, result.Repo.URL); err == nil && len(checks) > 0 {
 			result.Security.Checks = append(result.Security.Checks, checks...)
+			observed := result.ObservedAt
 			result.Evidence = append(result.Evidence, model.Evidence{
 				Type:       "scorecard",
 				Key:        "checks",
 				Value:      fmt.Sprintf("%d", len(checks)),
 				Source:     "scorecard-cli",
+				ObservedAt: &observed,
 				Confidence: 0.9,
 			})
 		}
