@@ -1,10 +1,10 @@
 xrr: "1"
 adapter: http
 fingerprint: 50d00956
-recorded_at: "2026-08-27T03:35:13Z"
+recorded_at: "2026-08-27T03:56:33Z"
 payload:
     status: 200
     headers:
         Content-Type: application/json; charset=utf-8
-        X-Ratelimit-Remaining: "8"
+        X-Ratelimit-Remaining: "47"
     body: '[{"name":"dependabot.yml","path":".github/dependabot.yml","sha":"cc5fa07595073a1c3a98ddf59838324aab2c1a73","size":241,"url":"https://api.github.com/repos/spf13/cobra/contents/.github/dependabot.yml?ref=main","html_url":"https://github.com/spf13/cobra/blob/main/.github/dependabot.yml","git_url":"https://api.github.com/repos/spf13/cobra/git/blobs/cc5fa07595073a1c3a98ddf59838324aab2c1a73","download_url":"https://raw.githubusercontent.com/spf13/cobra/main/.github/dependabot.yml","type":"file","_links":{"self":"https://api.github.com/repos/spf13/cobra/contents/.github/dependabot.yml?ref=main","git":"https://api.github.com/repos/spf13/cobra/git/blobs/cc5fa07595073a1c3a98ddf59838324aab2c1a73","html":"https://github.com/spf13/cobra/blob/main/.github/dependabot.yml"}},{"name":"labeler.yml","path":".github/labeler.yml","sha":"0db3be271b4df1bfc250237d9b3adf323077ee9b","size":597,"url":"https://api.github.com/repos/spf13/cobra/contents/.github/labeler.yml?ref=main","html_url":"https://github.com/spf13/cobra/blob/main/.github/labeler.yml","git_url":"https://api.github.com/repos/spf13/cobra/git/blobs/0db3be271b4df1bfc250237d9b3adf323077ee9b","download_url":"https://raw.githubusercontent.com/spf13/cobra/main/.github/labeler.yml","type":"file","_links":{"self":"https://api.github.com/repos/spf13/cobra/contents/.github/labeler.yml?ref=main","git":"https://api.github.com/repos/spf13/cobra/git/blobs/0db3be271b4df1bfc250237d9b3adf323077ee9b","html":"https://github.com/spf13/cobra/blob/main/.github/labeler.yml"}},{"name":"workflows","path":".github/workflows","sha":"a58d4a5a010099a59724fb64944a7c18624aae75","size":0,"url":"https://api.github.com/repos/spf13/cobra/contents/.github/workflows?ref=main","html_url":"https://github.com/spf13/cobra/tree/main/.github/workflows","git_url":"https://api.github.com/repos/spf13/cobra/git/trees/a58d4a5a010099a59724fb64944a7c18624aae75","download_url":null,"type":"dir","_links":{"self":"https://api.github.com/repos/spf13/cobra/contents/.github/workflows?ref=main","git":"https://api.github.com/repos/spf13/cobra/git/trees/a58d4a5a010099a59724fb64944a7c18624aae75","html":"https://github.com/spf13/cobra/tree/main/.github/workflows"}}]'

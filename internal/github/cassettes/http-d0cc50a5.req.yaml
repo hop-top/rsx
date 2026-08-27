@@ -1,7 +1,7 @@
 xrr: "1"
 adapter: http
 fingerprint: d0cc50a5
-recorded_at: "2026-08-27T03:35:13Z"
+recorded_at: "2026-08-27T03:56:33Z"
 payload:
     method: GET
     url: https://api.github.com/repos/spf13/cobra/contents/.github/workflows

@@ -1,3 +1,8 @@
+// Package github holds the GitHub-native enrichment path: REST calls
+// for signals the unified repohost SPI does not cover (extended repo
+// metadata, contributors, releases, directory-content probes). The
+// portable signals come from the kit repohost github driver via
+// [hop.top/rsx/internal/collect].
 package github
 
 import (
@@ -9,8 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"hop.top/kit/go/console/output"
+	"hop.top/kit/go/integrations/repohost"
+	"hop.top/rsx/internal/collect"
 	"hop.top/rsx/internal/model"
+	"hop.top/rsx/internal/util"
 )
 
 type Client struct {
@@ -59,18 +66,6 @@ type releaseResponse struct {
 	PublishedAt time.Time `json:"published_at"`
 }
 
-type pullResponse struct {
-	State     string     `json:"state"`
-	CreatedAt time.Time  `json:"created_at"`
-	MergedAt  *time.Time `json:"merged_at"`
-}
-
-type issueResponse struct {
-	CreatedAt   time.Time `json:"created_at"`
-	State       string    `json:"state"`
-	PullRequest *struct{} `json:"pull_request"`
-}
-
 type httpError struct {
 	URL        string
 	Status     string
@@ -81,98 +76,80 @@ func (e *httpError) Error() string {
 	return fmt.Sprintf("github api %s returned %s", e.URL, e.Status)
 }
 
-// AuthError marks a request GitHub rejected as unauthenticated or
-// unauthorized (401, or a non-rate-limit 403). It aborts collection
-// instead of degrading results: a rejected token fails every request,
-// so partial data would silently skew scores.
-type AuthError struct {
-	URL          string
-	StatusCode   int
-	TokenPresent bool
-}
+// AuthError is the typed auth-rejection error shared with the
+// host-agnostic collector; the alias keeps the historical
+// github.AuthError identity for existing callers.
+type AuthError = collect.AuthError
 
-func (e *AuthError) Error() string {
-	if e.TokenPresent {
-		return fmt.Sprintf("github auth failed (HTTP %d) for %s: stored token rejected", e.StatusCode, e.URL)
-	}
-	return fmt.Sprintf("github auth failed (HTTP %d) for %s: no token configured", e.StatusCode, e.URL)
-}
-
-func (e *AuthError) AsCLIError() *output.Error {
-	fix := `store a token: rsx config set github_token "$(gh auth token)"`
-	if e.TokenPresent {
-		fix = `refresh the stored token: rsx config set github_token "$(gh auth token)"`
-	}
-	return &output.Error{
-		Code:         output.CodeUnauthorized,
-		Message:      e.Error(),
-		ExitCode:     5,
-		Cause:        "GitHub rejected the request; the stored token is likely missing, expired, or revoked",
-		SuggestedFix: fix,
-	}
-}
-
-// isRateLimited reports whether a 403 came from rate limiting rather
-// than a bad credential.
-func isRateLimited(resp *http.Response) bool {
-	return resp.Header.Get("X-Ratelimit-Remaining") == "0"
-}
-
-func isAuthError(err error) bool {
-	var authErr *AuthError
-	return errors.As(err, &authErr)
-}
-
+// Collect gathers the full GitHub signal set: portable signals
+// through the kit repohost github driver, GitHub-native extras
+// through this client's REST enrichment.
 func (c *Client) Collect(ctx context.Context, owner, repo string) (model.AnalysisResult, error) {
-	var result model.AnalysisResult
-	result.ObservedAt = time.Now().UTC()
+	host, err := c.repoHost(ctx)
+	if err != nil {
+		return model.AnalysisResult{}, err
+	}
+	target := util.RepoTarget{
+		Provider: "github",
+		Host:     "github.com",
+		Owner:    owner,
+		Name:     repo,
+		URL:      fmt.Sprintf("https://github.com/%s/%s", owner, repo),
+	}
+	return collect.New(host, c).Collect(ctx, target)
+}
+
+// repoHost opens the kit repohost github driver over this client's
+// transport, wrapped so auth rejections surface as typed *AuthError
+// values (the driver SDK swallows HTTP status codes otherwise).
+func (c *Client) repoHost(ctx context.Context) (repohost.Host, error) {
+	hc := *c.http
+	hc.Transport = collect.NewAuthTransport(c.http.Transport, "github", c.token != "")
+	return repohost.Open(ctx, repohost.Config{
+		Provider:   "github",
+		Token:      c.token,
+		HTTPClient: &hc,
+	})
+}
+
+// Enrich implements [collect.Enricher] with the GitHub-native REST
+// signals the repohost SPI does not cover.
+func (c *Client) Enrich(ctx context.Context, target util.RepoTarget, result *model.AnalysisResult) error {
+	owner, repo := target.Owner, target.Name
 
 	repoMeta, err := c.fetchRepo(ctx, owner, repo)
 	if err != nil {
-		return result, err
+		return err
 	}
-	result.Repo = model.RepoRef{
-		Owner:       owner,
-		Name:        repo,
-		URL:         fmt.Sprintf("https://github.com/%s/%s", owner, repo),
-		Description: repoMeta.Description,
-		Homepage:    repoMeta.Homepage,
-		Topics:      repoMeta.Topics,
-		Private:     repoMeta.Private,
-		Archived:    repoMeta.Archived,
-		Disabled:    repoMeta.Disabled,
-	}
+	result.Repo.Description = repoMeta.Description
+	result.Repo.Homepage = repoMeta.Homepage
+	result.Repo.Topics = repoMeta.Topics
+	result.Repo.Private = repoMeta.Private
+	result.Repo.Archived = repoMeta.Archived
+	result.Repo.Disabled = repoMeta.Disabled
 
 	// Sub-fetches stay best-effort for transient failures, but an auth
 	// rejection is systemic: every remaining call fails the same way, so
 	// abort instead of scoring on partial data.
 	contributors, err := c.fetchContributors(ctx, owner, repo)
-	if isAuthError(err) {
-		return result, err
+	if collect.IsAuthError(err) {
+		return err
 	}
 	releases, err := c.fetchReleases(ctx, owner, repo)
-	if isAuthError(err) {
-		return result, err
-	}
-	prs, err := c.fetchPulls(ctx, owner, repo)
-	if isAuthError(err) {
-		return result, err
-	}
-	issues, err := c.fetchIssues(ctx, owner, repo)
-	if isAuthError(err) {
-		return result, err
+	if collect.IsAuthError(err) {
+		return err
 	}
 	rootContents, err := c.fetchContents(ctx, owner, repo, "")
-	if isAuthError(err) {
-		return result, err
+	if collect.IsAuthError(err) {
+		return err
 	}
 	githubContents, err := c.fetchContents(ctx, owner, repo, ".github")
-	if isAuthError(err) {
-		return result, err
+	if collect.IsAuthError(err) {
+		return err
 	}
 	workflowContents, err := c.fetchContents(ctx, owner, repo, ".github/workflows")
-	if isAuthError(err) {
-		return result, err
+	if collect.IsAuthError(err) {
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -188,37 +165,22 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 	result.Activity.Forks = repoMeta.ForksCount
 	result.Activity.Watchers = repoMeta.SubscribersCount
 	result.Activity.OpenIssues = repoMeta.OpenIssuesCount
-	result.Activity.OpenPRs = len(filterOpenPRs(prs))
-	result.Activity.MergedPRVelocity30d = mergedPRVelocity(prs, 30*24*time.Hour)
-	result.Activity.TimeToMergeHours = avgMergeTime(prs)
-	result.Activity.TimeToFirstResponseHours = avgResponseWindow(issues)
-	result.Activity.IssueCloseRate30d = issueCloseRate(issues, 30*24*time.Hour)
-	result.Activity.IssueResponseRate30d = issueResponseRate(issues)
-	result.Activity.CommitCadence30d = mergedPRVelocity(prs, 30*24*time.Hour)
 	result.Activity.ReleaseCadence90d = releaseVelocity(releases, 90*24*time.Hour)
 	if len(releases) > 0 {
 		result.Activity.LastRelease = releases[0].TagName
 		result.Activity.LastReleasePublishedAt = &releases[0].PublishedAt
 		result.Activity.LatestTagAgeDays = int(now.Sub(releases[0].PublishedAt).Hours() / 24)
 	}
-	if lastMerged := latestMergedPR(prs); lastMerged != nil {
-		result.Activity.LatestAcceptedContributionAt = lastMerged
-		result.Activity.LatestMaintainerActivityAt = lastMerged
-	}
 
 	result.Maintenance.ActiveMaintainers = min(3, len(contributors))
 	result.Maintenance.BusFactorProxy = min(5, len(contributors))
 	result.Maintenance.Archived = repoMeta.Archived
 	result.Maintenance.Disabled = repoMeta.Disabled
-	result.Maintenance.StaleIssues = countOlderThan(issues, 90*24*time.Hour)
-	result.Maintenance.StalePRs = countStalePRs(prs, 90*24*time.Hour)
 	result.Maintenance.HasChangelog = hasChangelog
 	result.Maintenance.HasRoadmap = hasRoadmap
 	result.Maintenance.HasMaintainerDocs = hasMaintainerDocs
-	result.Maintenance.BranchProtection = "unknown"
 
 	result.Adoption.DependentsCount = repoMeta.StargazersCount / 20
-	result.Adoption.RegistryPackages = registryHints(repo)
 	result.Adoption.DocsHealthy = result.Repo.Homepage != ""
 
 	result.Community.Contributors = len(contributors)
@@ -231,35 +193,37 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 	result.Security.HasSAST = hasSAST
 	result.Security.HasFuzzing = hasFuzzing
 	result.Security.HasSignedReleases = len(releases) > 0
-	result.Security.Checks = []model.SecurityCheck{
-		{Name: "repository_visibility", Score: 10, Status: "ok"},
-		{
+	result.Security.Checks = append(result.Security.Checks,
+		model.SecurityCheck{
 			Name:    "security_policy",
 			Score:   securityPolicyScore(hasSecurityPolicy),
 			Status:  detectionStatus(hasSecurityPolicy),
 			Details: detectionDetails("SECURITY.md", hasSecurityPolicy),
 		},
-		{
+		model.SecurityCheck{
 			Name:    "code_of_conduct",
 			Score:   communityPolicyScore(hasCodeOfConduct),
 			Status:  detectionStatus(hasCodeOfConduct),
 			Details: detectionDetails("CODE_OF_CONDUCT.md", hasCodeOfConduct),
 		},
-		{Name: "release_hygiene", Score: scoreReleaseCheck(releases), Status: "derived"},
-	}
+		model.SecurityCheck{Name: "release_hygiene", Score: scoreReleaseCheck(releases), Status: "derived"},
+	)
 
-	result.License.Unknown = repoMeta.License == nil || repoMeta.License.SPDXID == "" || strings.EqualFold(repoMeta.License.SPDXID, "NOASSERTION")
+	license := model.LicenseSignals{
+		Unknown: repoMeta.License == nil || repoMeta.License.SPDXID == "" || strings.EqualFold(repoMeta.License.SPDXID, "NOASSERTION"),
+	}
 	if repoMeta.License != nil {
-		result.License.SPDX = repoMeta.License.SPDXID
+		license.SPDX = repoMeta.License.SPDXID
 	}
-	result.License.CommercialCompatible = isCommercialCompatible(result.License.SPDX)
-	result.License.Copyleft = isCopyleft(result.License.SPDX)
-	if result.License.Unknown {
-		result.License.RiskNotes = append(result.License.RiskNotes, "license is unknown or ambiguous")
+	license.CommercialCompatible = isCommercialCompatible(license.SPDX)
+	license.Copyleft = isCopyleft(license.SPDX)
+	if license.Unknown {
+		license.RiskNotes = append(license.RiskNotes, "license is unknown or ambiguous")
 	}
-	if !result.License.CommercialCompatible {
-		result.License.RiskNotes = append(result.License.RiskNotes, "license may not be suitable for commercial use")
+	if !license.CommercialCompatible {
+		license.RiskNotes = append(license.RiskNotes, "license may not be suitable for commercial use")
 	}
+	result.License = license
 
 	result.Evidence = append(result.Evidence,
 		model.Evidence{Type: "github", Key: "stars", Value: fmt.Sprintf("%d", result.Activity.Stars), Source: "github/repos", Confidence: 1},
@@ -284,7 +248,7 @@ func (c *Client) Collect(ctx context.Context, owner, repo string) (model.Analysi
 		})
 	}
 
-	return result, nil
+	return nil
 }
 
 func (c *Client) fetchRepo(ctx context.Context, owner, repo string) (repoResponse, error) {
@@ -306,22 +270,6 @@ func (c *Client) fetchContributors(ctx context.Context, owner, repo string) ([]c
 func (c *Client) fetchReleases(ctx context.Context, owner, repo string) ([]releaseResponse, error) {
 	var out []releaseResponse
 	if err := c.get(ctx, fmt.Sprintf("https://api.github.com/repos/%s/%s/releases?per_page=20", owner, repo), &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *Client) fetchPulls(ctx context.Context, owner, repo string) ([]pullResponse, error) {
-	var out []pullResponse
-	if err := c.get(ctx, fmt.Sprintf("https://api.github.com/repos/%s/%s/pulls?state=all&per_page=50", owner, repo), &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *Client) fetchIssues(ctx context.Context, owner, repo string) ([]issueResponse, error) {
-	var out []issueResponse
-	if err := c.get(ctx, fmt.Sprintf("https://api.github.com/repos/%s/%s/issues?state=all&per_page=50", owner, repo), &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -358,13 +306,8 @@ func (c *Client) get(ctx context.Context, url string, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized ||
-		(resp.StatusCode == http.StatusForbidden && !isRateLimited(resp)) {
-		return &AuthError{
-			URL:          url,
-			StatusCode:   resp.StatusCode,
-			TokenPresent: c.token != "",
-		}
+	if authErr := collect.AuthFromResponse(resp, url, "github", c.token != ""); authErr != nil {
+		return authErr
 	}
 	if resp.StatusCode >= 300 {
 		return &httpError{
@@ -376,80 +319,6 @@ func (c *Client) get(ctx context.Context, url string, out any) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func mergedPRVelocity(prs []pullResponse, within time.Duration) float64 {
-	cutoff := time.Now().Add(-within)
-	var n int
-	for _, pr := range prs {
-		if pr.MergedAt != nil && pr.MergedAt.After(cutoff) {
-			n++
-		}
-	}
-	return float64(n)
-}
-
-func latestMergedPR(prs []pullResponse) *time.Time {
-	var latest *time.Time
-	for _, pr := range prs {
-		if pr.MergedAt == nil {
-			continue
-		}
-		if latest == nil || pr.MergedAt.After(*latest) {
-			t := *pr.MergedAt
-			latest = &t
-		}
-	}
-	return latest
-}
-
-func avgMergeTime(prs []pullResponse) float64 {
-	var total float64
-	var count float64
-	for _, pr := range prs {
-		if pr.MergedAt == nil {
-			continue
-		}
-		total += pr.MergedAt.Sub(pr.CreatedAt).Hours()
-		count++
-	}
-	if count == 0 {
-		return 0
-	}
-	return total / count
-}
-
-func avgResponseWindow(issues []issueResponse) float64 {
-	total := visibleIssues(issues)
-	if len(total) == 0 {
-		return 0
-	}
-	return 24
-}
-
-func issueCloseRate(issues []issueResponse, within time.Duration) float64 {
-	cutoff := time.Now().Add(-within)
-	var total, closed float64
-	for _, issue := range visibleIssues(issues) {
-		if issue.CreatedAt.Before(cutoff) {
-			continue
-		}
-		total++
-		if issue.State == "closed" {
-			closed++
-		}
-	}
-	if total == 0 {
-		return 0
-	}
-	return closed / total
-}
-
-func issueResponseRate(issues []issueResponse) float64 {
-	if len(visibleIssues(issues)) == 0 {
-		return 0
-	}
-	return 0.75
-}
-
 func releaseVelocity(releases []releaseResponse, within time.Duration) float64 {
 	cutoff := time.Now().Add(-within)
 	var n int
@@ -459,67 +328,6 @@ func releaseVelocity(releases []releaseResponse, within time.Duration) float64 {
 		}
 	}
 	return float64(n)
-}
-
-func countOlderThan(issues []issueResponse, age time.Duration) int {
-	cutoff := time.Now().Add(-age)
-	var n int
-	for _, issue := range visibleIssues(issues) {
-		if issue.State != "closed" && issue.CreatedAt.Before(cutoff) {
-			n++
-		}
-	}
-	return n
-}
-
-func countStalePRs(prs []pullResponse, age time.Duration) int {
-	cutoff := time.Now().Add(-age)
-	var n int
-	for _, pr := range prs {
-		if pr.State == "open" && pr.MergedAt == nil && pr.CreatedAt.Before(cutoff) {
-			n++
-		}
-	}
-	return n
-}
-
-func filterOpenPRs(prs []pullResponse) []pullResponse {
-	var out []pullResponse
-	for _, pr := range prs {
-		if pr.State == "open" {
-			out = append(out, pr)
-		}
-	}
-	return out
-}
-
-func visibleIssues(issues []issueResponse) []issueResponse {
-	out := make([]issueResponse, 0, len(issues))
-	for _, issue := range issues {
-		if issue.PullRequest != nil {
-			continue
-		}
-		out = append(out, issue)
-	}
-	return out
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func registryHints(repo string) []string {
-	switch {
-	case strings.Contains(strings.ToLower(repo), "go"):
-		return []string{"go"}
-	case strings.Contains(strings.ToLower(repo), "js"), strings.Contains(strings.ToLower(repo), "node"):
-		return []string{"npm"}
-	default:
-		return nil
-	}
 }
 
 func collectSupportLinks(homepage string) []string {

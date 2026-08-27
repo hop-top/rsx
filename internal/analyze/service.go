@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"hop.top/kit/go/ai/llm"
+	"hop.top/kit/go/integrations/repohost"
 	"hop.top/kit/go/runtime/bus"
 	"hop.top/rsx/internal/cache"
+	"hop.top/rsx/internal/collect"
 	"hop.top/rsx/internal/config"
 	"hop.top/rsx/internal/events"
 	gh "hop.top/rsx/internal/github"
@@ -30,6 +34,9 @@ type Service struct {
 	bus       bus.Bus
 	llm       *llm.Client
 	scorecard security.ScorecardCollector
+	// openHost overrides the default repohost driver factory for
+	// non-GitHub targets; tests inject mock drivers here.
+	openHost func(ctx context.Context, target util.RepoTarget) (repohost.Host, error)
 }
 
 func New(cfg config.Config, store *cache.Store, b bus.Bus, l *llm.Client, ghToken string) *Service {
@@ -47,11 +54,11 @@ func New(cfg config.Config, store *cache.Store, b bus.Bus, l *llm.Client, ghToke
 }
 
 func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refresh bool) (model.AnalysisResult, error) {
-	owner, repo, _, err := util.NormalizeRepo(input)
+	target, err := util.ParseRepoTarget(input)
 	if err != nil {
 		return model.AnalysisResult{}, err
 	}
-	slug := owner + "/" + repo
+	slug := target.Host + "/" + target.Owner + "/" + target.Name
 
 	if refresh && s.bus != nil {
 		_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoCacheCleared, "rsx", slug))
@@ -62,7 +69,7 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 			return cached, nil
 		}
 	}
-	result, err := s.gh.Collect(ctx, owner, repo)
+	result, err := s.collectTarget(ctx, target)
 	if err != nil {
 		return model.AnalysisResult{}, err
 	}
@@ -105,6 +112,64 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 		_ = s.cache.Put(ctx, slug, result)
 	}
 	return result, nil
+}
+
+// collectTarget routes collection by provider: github.com keeps the
+// enriched GitHub-native path; every other supported host goes
+// through its repohost driver with portable signals only (GitHub-only
+// signals stay zero-valued there — degraded, never fabricated).
+func (s *Service) collectTarget(ctx context.Context, target util.RepoTarget) (model.AnalysisResult, error) {
+	if target.Provider == "github" && target.Host == "github.com" {
+		return s.gh.Collect(ctx, target.Owner, target.Name)
+	}
+	open := s.openHost
+	if open == nil {
+		open = openHost
+	}
+	host, err := open(ctx, target)
+	if err != nil {
+		return model.AnalysisResult{}, err
+	}
+	return collect.New(host, nil).Collect(ctx, target)
+}
+
+// openHost opens the repohost driver for target with auth-rejection
+// classification at the transport. Tokens resolve through each
+// driver's environment fallback (e.g. GITLAB_TOKEN).
+func openHost(ctx context.Context, target util.RepoTarget) (repohost.Host, error) {
+	hc := &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: collect.NewAuthTransport(nil, target.Provider, hostTokenPresent(target.Provider)),
+	}
+	host, err := repohost.Open(ctx, repohost.Config{
+		Provider:   target.Provider,
+		BaseURL:    hostBaseURL(target),
+		HTTPClient: hc,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open %s host: %w", target.Provider, err)
+	}
+	return host, nil
+}
+
+func hostTokenPresent(provider string) bool {
+	switch provider {
+	case "gitlab":
+		return os.Getenv("GITLAB_TOKEN") != ""
+	case "github":
+		return os.Getenv("GITHUB_TOKEN") != "" || os.Getenv("GH_TOKEN") != ""
+	}
+	return false
+}
+
+// hostBaseURL leaves BaseURL empty for SaaS defaults so drivers pick
+// their canonical API endpoints; self-hosted instances pass through.
+func hostBaseURL(target util.RepoTarget) string {
+	switch target.Host {
+	case "github.com", "gitlab.com":
+		return ""
+	}
+	return target.BaseURL
 }
 
 func (s *Service) AnalyzeMany(ctx context.Context, inputs []string, mode, profile string, refresh bool) ([]model.AnalysisResult, error) {
@@ -221,16 +286,20 @@ func buildRecommendation(result model.AnalysisResult) string {
 	return "High-risk candidate. Prefer alternatives unless the dependency is essential."
 }
 
+// guessRepoFromPackage guesses a host-qualified repo ref from a
+// package name. npm and cargo names carry no host, so the guess
+// stays a github.com heuristic; refs that already carry a host
+// (e.g. go module paths) arrive through DependencyRef.Repo instead.
 func guessRepoFromPackage(dep model.DependencyRef) string {
 	switch dep.Ecosystem {
 	case "npm":
 		name := strings.TrimPrefix(dep.Name, "@")
 		parts := strings.Split(name, "/")
 		if len(parts) == 2 {
-			return parts[0] + "/" + parts[1]
+			return "github.com/" + parts[0] + "/" + parts[1]
 		}
 	case "cargo":
-		return dep.Name + "/" + dep.Name
+		return "github.com/" + dep.Name + "/" + dep.Name
 	}
 	return ""
 }

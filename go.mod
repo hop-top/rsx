@@ -47,6 +47,7 @@ require (
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/danielgtaylor/huma/v2 v2.37.3 // indirect
 	github.com/dlclark/regexp2 v1.11.5 // indirect
+	github.com/drone/go-scm v1.42.2 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f // indirect
 	github.com/failsafe-go/failsafe-go v0.9.6 // indirect

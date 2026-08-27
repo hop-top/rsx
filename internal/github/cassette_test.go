@@ -137,4 +137,9 @@ func TestCollectCassette(t *testing.T) {
 	if result.License.SPDX == "" {
 		t.Fatal("expected recorded license")
 	}
+	// Host-backed signals ride the repohost driver seam; a zero open-PR
+	// count means the driver requests missed the cassette.
+	if result.Activity.OpenPRs == 0 {
+		t.Fatal("expected recorded open PR count, got 0")
+	}
 }

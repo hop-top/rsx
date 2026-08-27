@@ -37,6 +37,11 @@ func stringify(v any) string {
 	return ""
 }
 
+// guessRepoFromDependency keeps the host prefix of a host-qualified
+// module path (github.com/o/r, gitlab.com/o/r) so downstream repo
+// resolution routes to the right driver. Unknown hosts pass through
+// unchanged and fail loudly at resolution time; module paths deeper
+// than host/owner/repo truncate to the repository root.
 func guessRepoFromDependency(dep string) string {
 	parts := strings.Split(dep, "/")
 	if len(parts) >= 3 && strings.Contains(parts[0], ".") {
