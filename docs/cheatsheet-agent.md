@@ -49,7 +49,7 @@ rsx explain <owner/repo>
 # Policy gate (CI / automated checks)
 rsx policy test <owner/repo>
 rsx policy test <path>                      # run against local manifest path
-rsx policy test <owner/repo> --policy strict-security
+rsx policy test <owner/repo> --policy-profile strict-security
 ```
 
 ---
@@ -63,8 +63,8 @@ rsx policy test <owner/repo> --policy strict-security
 | `strict-security` | security-critical paths |
 
 ```bash
-rsx analyze <owner/repo> --policy commercial
-rsx analyze <owner/repo> --policy strict-security
+rsx analyze <owner/repo> --policy-profile commercial
+rsx analyze <owner/repo> --policy-profile strict-security
 ```
 
 ---

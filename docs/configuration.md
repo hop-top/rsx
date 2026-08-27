@@ -1,17 +1,10 @@
 # Configuration
 
-`rsx` uses a layered configuration system. Settings are merged from project,
-user, and environment levels.
+`rsx` merges built-in defaults with the user config file, then applies
+environment overrides.
 
-## Config Files
+## Config File
 
-### Project Level
-`./.rsx.yaml`
-
-Project-specific overrides, such as specific policy profiles or score
-multipliers for the current repository's context.
-
-### User Level
 `$XDG_CONFIG_HOME/rsx/config.yaml`
 
 Default user preferences. This is where `rsx config init` writes its results.
@@ -33,14 +26,15 @@ uses the `env` backend (environment variables).
 - `GITHUB_TOKEN`: Recommended for higher rate limits.
 - `OPENAI_API_KEY`: Required if `ai.enabled` is `true`.
 
-Use `rsx config set github_token <token>` to securely store a token in your
-active secret provider.
+The `env` backend is read-only: export these variables in your shell.
 
 ## Overrides
 
-The configuration can be overridden via command-line flags:
+Per-command flags override the configured defaults:
 
-- `--config path/to/config.yaml`: Use a specific config file.
-- `--policy-profile profile-name`: Override the default policy for one command.
+- `--policy-profile <name>` (`-P`): Override the default policy for one command.
 - `--mode deep`: Override the analysis depth.
-- `--offline`: Disable all network access and rely only on cache.
+
+Environment overrides:
+
+- `RSX_CACHE_PATH`: Override the SQLite cache path (`cache.path`).

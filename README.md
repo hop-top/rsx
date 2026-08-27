@@ -52,7 +52,7 @@ rsx compare charmbracelet/bubbletea spf13/cobra golang/go
 Run a policy gate in CI:
 
 ```bash
-rsx policy test charmbracelet/bubbletea --policy strict-security
+rsx policy test charmbracelet/bubbletea --policy-profile strict-security
 ```
 
 Browse cached analyses in the TUI:
@@ -71,7 +71,10 @@ rsx browse
 - `rsx browse`
 - `rsx compare <owner/repo> <owner/repo> [more repos...]`
 - `rsx policy test <owner/repo|github-url|path>`
-- `rsx config init`
+- `rsx licensed cache [path]` and `rsx licensed status [path]`
+- `rsx serve`
+- `rsx config init` (plus `set` and `show`)
+- `rsx alias`
 - `rsx version`
 
 If you pass a repository directly to `rsx`, it behaves like `rsx analyze`.
@@ -81,7 +84,7 @@ If you pass a repository directly to `rsx`, it behaves like `rsx analyze`.
 Default config path:
 
 ```text
-$XDG_CONFIG_HOME/rsx/config.json
+$XDG_CONFIG_HOME/rsx/config.yaml
 ```
 
 Default cache path:
@@ -98,7 +101,6 @@ config and cache directories.
 - `GITHUB_TOKEN`: optional GitHub token for higher API limits and private access
   where allowed
 - `OPENAI_API_KEY`: optional key that enables AI post-processing in local config
-- `RSX_CONFIG_PATH`: override the config file path
 - `RSX_CACHE_PATH`: override the SQLite cache path
 
 ## Output
@@ -116,6 +118,7 @@ Overall score 7.4/10. Activity 7.1, maintenance 7.8, security 6.9, and license 9
 
 Categories
   Activity         7.1  Current pace of work and maintainer activity
+  Adoption         5.5  External usage and registry reach
   Community        6.0  Contributor and support surface
   Docs             5.0  Documentation and maintainer guidance
   License          9.0  Commercial fit and legal clarity
@@ -130,7 +133,9 @@ Markdown report.
 ## Exit Codes
 
 - `0`: success, or policy passed
-- `1`: runtime or configuration error
+- `1`: runtime or configuration error, including authentication failures
+  (auth errors additionally print a structured `UNAUTHORIZED` error envelope
+  on stderr)
 - `3`: policy gate failed
 
 ## Current Limitations

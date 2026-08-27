@@ -67,8 +67,8 @@ rsx policy test ./path             # against local manifest
 | `strict-security` | security-sensitive paths |
 
 ```bash
-rsx analyze <owner/repo> --policy commercial
-rsx analyze <owner/repo> --policy strict-security
+rsx analyze <owner/repo> --policy-profile commercial
+rsx analyze <owner/repo> --policy-profile strict-security
 ```
 
 ---
@@ -113,6 +113,6 @@ Categories scored: `security`, `maintenance`, `activity`, `adoption`,
 |---------|-----|
 | Stale result | `--refresh` to bypass cache |
 | Unresolved audit dep | network issue or private registry; check manually |
-| Wrong license verdict | use `--policy commercial` for stricter license check |
+| Wrong license verdict | use `--policy-profile commercial` for stricter license check |
 | Need more detail | `rsx explain` or `--mode deep` |
 | Choosing between two libs | `rsx compare <a> <b>` |
