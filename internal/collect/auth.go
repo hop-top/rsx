@@ -49,7 +49,8 @@ func (e *AuthError) AsCLIError() *output.Error {
 		cause = "GitHub rejected the request; the stored token is likely missing, expired, or revoked"
 		fix = `store a token: rsx config set github_token "$(gh auth token)"`
 		if e.TokenPresent {
-			fix = `refresh the stored token: rsx config set github_token "$(gh auth token)"`
+			fix = `refresh the token: rsx config set github_token "$(gh auth token)" ` +
+				`(a GITHUB_TOKEN environment variable overrides the stored token; refresh it instead if set)`
 		}
 	}
 	return &output.Error{

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/charmbracelet/huh"
@@ -8,6 +9,7 @@ import (
 
 	kitcli "hop.top/kit/go/console/cli"
 	kitcliconfig "hop.top/kit/go/console/cli/config"
+	"hop.top/kit/go/storage/secret"
 	"hop.top/rsx/internal/config"
 )
 
@@ -17,7 +19,8 @@ func newConfigCmd(app *App) *cobra.Command {
 		Short: "Manage local configuration",
 	}
 
-	kitcliconfig.RegisterPathSubcommands(cmd, "rsx")
+	kitcliconfig.RegisterPathSubcommands(cmd, "rsx",
+		kitcliconfig.WithResolver(configPathResolver))
 
 	cmd.AddCommand(
 		newConfigInitCmd(app),
@@ -25,6 +28,36 @@ func newConfigCmd(app *App) *cobra.Command {
 		newConfigShowCmd(app),
 	)
 	return cmd
+}
+
+// configPathResolver adapts config.ResolvedPaths to the kit cli shape
+// so `rsx config path`/`paths` report exactly the chain config.Load
+// consults. rsx's chain has no cwd-dependent rungs, so the cwd
+// argument is unused.
+func configPathResolver(_ string) []kitcliconfig.ResolvedPath {
+	raw := config.ResolvedPaths()
+	out := make([]kitcliconfig.ResolvedPath, len(raw))
+	for i, r := range raw {
+		out[i] = kitcliconfig.ResolvedPath(r)
+	}
+	return out
+}
+
+// persistInitSecrets stores the tokens collected by `config init`.
+// Write failures are hard errors: exiting 0 while a token was dropped
+// is exactly the silent failure this guards against.
+func persistInitSecrets(ctx context.Context, store secret.MutableStore, ghToken, openAIKey string) error {
+	if ghToken != "" {
+		if err := store.Set(ctx, "GITHUB_TOKEN", []byte(ghToken)); err != nil {
+			return newSecretWriteError("GitHub token", err)
+		}
+	}
+	if openAIKey != "" {
+		if err := store.Set(ctx, "OPENAI_API_KEY", []byte(openAIKey)); err != nil {
+			return newSecretWriteError("OpenAI API key", err)
+		}
+	}
+	return nil
 }
 
 func newConfigInitCmd(app *App) *cobra.Command {
@@ -66,11 +99,8 @@ func newConfigInitCmd(app *App) *cobra.Command {
 				return err
 			}
 
-			if ghToken != "" {
-				_ = app.Secrets.Set(ctx, "GITHUB_TOKEN", []byte(ghToken))
-			}
-			if openAIKey != "" {
-				_ = app.Secrets.Set(ctx, "OPENAI_API_KEY", []byte(openAIKey))
+			if err := persistInitSecrets(ctx, app.Secrets, ghToken, openAIKey); err != nil {
+				return err
 			}
 
 			path, err := config.Save(cfg)
@@ -101,11 +131,11 @@ func newConfigSetCmd(app *App) *cobra.Command {
 			switch key {
 			case "github_token", "GITHUB_TOKEN":
 				if err := app.Secrets.Set(ctx, "GITHUB_TOKEN", []byte(value)); err != nil {
-					return err
+					return newSecretWriteError("github_token", err)
 				}
 			case "openai_key", "OPENAI_API_KEY":
 				if err := app.Secrets.Set(ctx, "OPENAI_API_KEY", []byte(value)); err != nil {
-					return err
+					return newSecretWriteError("openai_key", err)
 				}
 			default:
 				if err := config.SetKey(key, value); err != nil {
