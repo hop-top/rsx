@@ -20,13 +20,19 @@ Default user preferences. This is where `rsx config init` writes its results.
 
 ## Secrets
 
-`rsx` uses `kit/storage/secret` to manage sensitive tokens. By default, it
-uses the `env` backend (environment variables).
+`rsx` uses `kit/storage/secret` to manage sensitive tokens. By default it
+layers two backends: environment variables (read-only, consulted first)
+over a writable file store at `<config-dir>/secrets/` (files 0600).
 
 - `GITHUB_TOKEN`: Recommended for higher rate limits.
 - `OPENAI_API_KEY`: Required if `ai.enabled` is `true`.
 
-The `env` backend is read-only: export these variables in your shell.
+Store tokens with `rsx config set github_token <value>` /
+`rsx config set openai_key <value>`, or interactively via
+`rsx config init`. Exported environment variables always override
+stored values. `secrets.dir` relocates the file store;
+`secrets.backend: file` (or another kit backend) selects a backend
+explicitly.
 
 ## Overrides
 
