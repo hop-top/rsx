@@ -157,7 +157,11 @@ func TestCollectEvidenceProvenance(t *testing.T) {
 		if ev.Source == "" {
 			t.Fatalf("evidence %q missing source", ev.Key)
 		}
-		if ev.Confidence <= 0 || ev.Confidence > 1 {
+		if ev.Value == "unavailable" {
+			if ev.Confidence != 0 {
+				t.Fatalf("evidence %q is unavailable but claims confidence %v", ev.Key, ev.Confidence)
+			}
+		} else if ev.Confidence <= 0 || ev.Confidence > 1 {
 			t.Fatalf("evidence %q has out-of-range confidence %v", ev.Key, ev.Confidence)
 		}
 		byKey[ev.Key] = ev
