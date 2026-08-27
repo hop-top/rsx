@@ -122,9 +122,6 @@ func newRoot(app *App) *cli.Root {
 				{ID: "management", Title: "MANAGEMENT"},
 			},
 		},
-		Globals: []cli.Flag{
-			{Name: "offline", Usage: "Disable all network", BoolVar: new(bool)},
-		},
 	}, cli.WithStatus(cli.StatusConfig{}))
 
 	// Re-initialize logger with the root viper instance for flag support

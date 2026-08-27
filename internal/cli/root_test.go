@@ -21,7 +21,7 @@ func TestRootCommandShape(t *testing.T) {
 		}
 	}
 
-	for _, flag := range []string{"mode", "policy", "refresh", "json", "markdown", "details"} {
+	for _, flag := range []string{"mode", "policy-profile", "refresh", "json", "markdown", "details"} {
 		if root.Cmd.Flags().Lookup(flag) == nil {
 			t.Fatalf("missing root shorthand flag %q", flag)
 		}
