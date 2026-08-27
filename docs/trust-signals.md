@@ -52,8 +52,7 @@ Cell values:
 | `has_sast` | github-only · proxy | unavailable (zero-valued) | Workflow *filename* contains codeql/semgrep/scorecard/sast — names, not contents |
 | `has_fuzzing` | github-only · proxy | unavailable (zero-valued) | Workflow filename contains "fuzz" |
 | `has_signed_releases` | github-only · proxy | unavailable (zero-valued) | True when any release exists; signatures are not verified |
-| `critical_vulnerabilities` / `high_vulnerabilities` | unavailable (zero-valued) | unavailable (zero-valued) | No vulnerability collector wired yet on any host |
-| `token_permission_findings` | unavailable | unavailable | Not collected yet |
+| `critical_vulnerabilities` / `high_vulnerabilities` | github-only | unavailable (evidence row says so) | Published, non-withdrawn repository security advisories counted by severity; evidence distinguishes `checked` from `unavailable` so a failed fetch never reads as a clean scan |
 
 ### Maintenance (weight 0.18)
 
@@ -61,12 +60,10 @@ Cell values:
 |---|---|---|---|
 | `active_maintainers` | github-only · proxy | unavailable (zero-valued) | **Proxy: `min(3, contributor count)`** |
 | `bus_factor_proxy` | github-only · proxy | unavailable (zero-valued) | **Proxy: `min(5, contributor count)`** |
-| `contributor_concentration` | unavailable (zero-valued) | unavailable (zero-valued) | Not collected yet |
 | `stale_issues` | portable | portable | Open issues older than 90 days in the sample |
 | `stale_prs` | portable | portable | Open PRs older than 90 days in the sample |
 | `archived` | portable | portable | Read from the host's raw repo metadata (`archived` key); false when the host omits it. GitHub enrichment overrides with the REST value |
 | `disabled` | github-only | unavailable (zero-valued) | GitHub REST `disabled` flag |
-| `branch_protection` | unavailable | unavailable | Always `"unknown"`; not collected on any host yet |
 
 ### Activity (weight 0.16)
 
@@ -80,9 +77,7 @@ Cell values:
 | `merged_pr_velocity_30d` | portable · proxy | portable · proxy | **Proxy: the SPI carries no merged-at timestamp; a merged PR's `UpdatedAt` stands in for its merge time** |
 | `commit_cadence_30d` | portable · proxy | portable · proxy | Proxy: equals merged-PR velocity — PRs stand in for commits |
 | `time_to_merge_hours` | portable · proxy | portable · proxy | Same `UpdatedAt` merge-time proxy (`UpdatedAt − CreatedAt` over merged PRs) |
-| `time_to_first_response_hours` | portable · proxy | portable · proxy | Placeholder: fixed 24h whenever any issues are sampled |
 | `issue_close_rate_30d` | portable | portable | Closed/total over issues opened in the last 30 days of the sample |
-| `issue_response_rate_30d` | portable · proxy | portable · proxy | Placeholder: fixed 0.75 whenever any issues are sampled |
 | `latest_accepted_contribution_at` / `latest_maintainer_activity_at` | portable · proxy | portable · proxy | Latest merged PR's `UpdatedAt` (same merge-time proxy) |
 | `release_cadence_90d`, `last_release`, `last_release_published_at`, `latest_tag_age_days` | github-only | unavailable (zero-valued) | GitHub releases endpoint (latest 20) |
 
@@ -91,8 +86,6 @@ Cell values:
 | Signal | github | gitlab | Notes |
 |---|---|---|---|
 | `dependents_count` | github-only · proxy | unavailable (zero-valued) | **Proxy: `stars / 20`** — not a dependents API |
-| `package_downloads_30d` | unavailable (zero-valued) | unavailable (zero-valued) | No registry collector wired yet; the scoring term is always zero |
-| `registry_packages` | portable · proxy | portable · proxy | Name-substring heuristic on the repo name ("go" → go, "js"/"node" → npm) |
 | `docs_healthy` | github-only | unavailable (zero-valued) | True when the repo homepage is set |
 | `notable_usage_hints` | unavailable | unavailable | Not collected yet |
 
@@ -105,7 +98,6 @@ Cell values:
 | `has_security_policy` | github-only | unavailable (zero-valued) | Content probe |
 | `support_links` | github-only | unavailable (zero-valued) | Repo homepage, echoed when set |
 | `discord_url` / `reddit_url` | github-only · proxy | unavailable (zero-valued) | Substring match on the homepage URL |
-| `sponsors`, `discussion_links`, `forum_urls`, `chat_urls` | unavailable | unavailable | Not collected yet |
 
 ### License (weight 0.10)
 
