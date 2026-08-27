@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -198,15 +199,32 @@ func (s *Service) Compare(ctx context.Context, inputs []string, mode, profile st
 		return results[i].Scores.Overall > results[j].Scores.Overall
 	})
 	out := model.CompareResult{
-		Profile: profile,
-		Inputs:  append([]string(nil), inputs...),
-		Results: results,
+		Profile:   profile,
+		Inputs:    append([]string(nil), inputs...),
+		Results:   results,
+		CrossHost: crossHost(results),
 	}
 	if len(results) > 0 {
 		out.Best = results[0].Repo.Owner + "/" + results[0].Repo.Name
 		out.Worst = results[len(results)-1].Repo.Owner + "/" + results[len(results)-1].Repo.Name
 	}
 	return out, nil
+}
+
+// crossHost reports whether results span more than one repo host,
+// judged by the hostname of each result's canonical repo URL.
+// Cross-host score comparisons are flagged because host-specific
+// enrichment signals stay zero-valued on other hosts.
+func crossHost(results []model.AnalysisResult) bool {
+	hosts := map[string]struct{}{}
+	for _, result := range results {
+		u, err := url.Parse(result.Repo.URL)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		hosts[strings.ToLower(u.Host)] = struct{}{}
+	}
+	return len(hosts) > 1
 }
 
 func (s *Service) Scan(ctx context.Context, path, mode, profile string, refresh bool) (model.ScanResult, error) {

@@ -176,4 +176,9 @@ type CompareResult struct {
 	Results []AnalysisResult `json:"results"`
 	Best    string           `json:"best,omitempty"`
 	Worst   string           `json:"worst,omitempty"`
+	// CrossHost marks a comparison whose results span more than one
+	// repo host. Cross-host scores are not directly comparable:
+	// enrichment signals available only on some hosts stay zero-valued
+	// on the rest and structurally depress those scores.
+	CrossHost bool `json:"cross_host,omitempty"`
 }
