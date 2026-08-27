@@ -123,6 +123,11 @@ func ComparePretty(result model.CompareResult, s styles.Styles) string {
 	if result.Best != "" || result.Worst != "" {
 		fmt.Fprintf(&b, "\nbest  %s\nworst %s\n", valueOr(result.Best, "n/a"), valueOr(result.Worst, "n/a"))
 	}
+	if result.CrossHost {
+		fmt.Fprintf(&b, "\n%s\n", s.Accent.Render(
+			"caveat: results span multiple repo hosts; scores are not comparable across hosts "+
+				"(host-specific enrichment signals stay zero-valued elsewhere)"))
+	}
 	return b.String()
 }
 
