@@ -41,12 +41,15 @@ func (c *Client) enrichAdvisories(ctx context.Context, owner, repo string, resul
 		return err
 	}
 	if err != nil {
+		observed := result.ObservedAt
 		result.Evidence = append(result.Evidence, model.Evidence{
 			Type:       "github",
 			Key:        collect.AdvisoryEvidenceKey,
 			Value:      "unavailable",
 			Source:     "github/security-advisories",
+			Method:     "advisory fetch failed; counts not measured",
 			Confidence: 0,
+			ObservedAt: &observed,
 		})
 		return nil
 	}
@@ -65,12 +68,15 @@ func (c *Client) enrichAdvisories(ctx context.Context, owner, repo string, resul
 	}
 	result.Security.CriticalVulnerabilities = critical
 	result.Security.HighVulnerabilities = high
+	observed := result.ObservedAt
 	result.Evidence = append(result.Evidence, model.Evidence{
 		Type:       "github",
 		Key:        collect.AdvisoryEvidenceKey,
 		Value:      fmt.Sprintf("checked: %d critical, %d high", critical, high),
 		Source:     "github/security-advisories",
+		Method:     "published, non-withdrawn repository advisories counted by severity",
 		Confidence: 0.9,
+		ObservedAt: &observed,
 	})
 	return nil
 }

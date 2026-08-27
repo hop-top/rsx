@@ -19,11 +19,14 @@ func ensureAdvisoryEvidence(result *model.AnalysisResult) {
 			return
 		}
 	}
+	observed := result.ObservedAt
 	result.Evidence = append(result.Evidence, model.Evidence{
 		Type:       "advisories",
 		Key:        AdvisoryEvidenceKey,
 		Value:      "unavailable",
 		Source:     "none",
+		Method:     "no advisory source on this host",
 		Confidence: 0,
+		ObservedAt: &observed,
 	})
 }
