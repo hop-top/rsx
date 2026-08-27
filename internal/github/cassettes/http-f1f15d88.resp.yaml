@@ -1,0 +1,9 @@
+xrr: "1"
+adapter: http
+fingerprint: f1f15d88
+recorded_at: "2026-08-27T04:41:10Z"
+payload:
+    status: 200
+    headers:
+        Content-Type: application/json; charset=utf-8
+    body: '[]'

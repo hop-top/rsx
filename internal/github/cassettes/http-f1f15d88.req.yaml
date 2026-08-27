@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: f1f15d88
+recorded_at: "2026-08-27T04:41:10Z"
+payload:
+    method: GET
+    url: https://api.github.com/repos/spf13/cobra/security-advisories?per_page=100

@@ -115,6 +115,7 @@ func (c *Collector) Collect(ctx context.Context, target util.RepoTarget) (model.
 			return result, err
 		}
 	}
+	ensureAdvisoryEvidence(&result)
 	return result, nil
 }
 

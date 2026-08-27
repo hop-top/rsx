@@ -11,6 +11,8 @@ import (
 
 	xrr "hop.top/xrr"
 	xrrhttp "hop.top/xrr/adapters/http"
+
+	"hop.top/rsx/internal/collect"
 )
 
 // cassetteTransport routes every request through an xrr session at the
@@ -141,5 +143,16 @@ func TestCollectCassette(t *testing.T) {
 	// count means the driver requests missed the cassette.
 	if result.Activity.OpenPRs == 0 {
 		t.Fatal("expected recorded open PR count, got 0")
+	}
+	// The advisory fetch must replay as measured; an "unavailable"
+	// record here means the request missed the cassette.
+	measured := false
+	for _, evidence := range result.Evidence {
+		if evidence.Key == collect.AdvisoryEvidenceKey && strings.Contains(evidence.Value, "checked") {
+			measured = true
+		}
+	}
+	if !measured {
+		t.Fatal("expected measured advisory evidence from cassette")
 	}
 }

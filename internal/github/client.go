@@ -151,6 +151,9 @@ func (c *Client) Enrich(ctx context.Context, target util.RepoTarget, result *mod
 	if collect.IsAuthError(err) {
 		return err
 	}
+	if err := c.enrichAdvisories(ctx, owner, repo, result); err != nil {
+		return err
+	}
 
 	now := time.Now().UTC()
 	hasChangelog := hasRepoFile([]string{"changelog.md", "changes.md"}, rootContents)
