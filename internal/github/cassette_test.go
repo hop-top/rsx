@@ -13,6 +13,7 @@ import (
 	xrrhttp "hop.top/xrr/adapters/http"
 
 	"hop.top/rsx/internal/collect"
+	"hop.top/rsx/internal/model"
 )
 
 // cassetteTransport routes every request through an xrr session at the
@@ -154,5 +155,61 @@ func TestCollectCassette(t *testing.T) {
 	}
 	if !measured {
 		t.Fatal("expected measured advisory evidence from cassette")
+	}
+}
+
+// TestCollectCassetteEvidenceHonesty proves the GitHub enrichment
+// path emits provenance for its signals: derived stand-ins are
+// proxy-marked with lowered confidence and a spelled-out derivation,
+// measured values carry their endpoint, and every row is timestamped.
+func TestCollectCassetteEvidenceHonesty(t *testing.T) {
+	c := newCassetteClient(t)
+
+	result, err := c.Collect(context.Background(), "spf13", "cobra")
+	if err != nil {
+		t.Fatalf("Collect failed: %v", err)
+	}
+
+	byKey := map[string]model.Evidence{}
+	for _, ev := range result.Evidence {
+		if ev.ObservedAt == nil || ev.ObservedAt.IsZero() {
+			t.Fatalf("evidence %q missing ObservedAt", ev.Key)
+		}
+		if ev.Source == "" {
+			t.Fatalf("evidence %q missing source", ev.Key)
+		}
+		byKey[ev.Key] = ev
+	}
+
+	for _, proxyKey := range []string{"active_maintainers", "bus_factor_proxy", "dependents_count", "has_signed_releases"} {
+		ev, ok := byKey[proxyKey]
+		if !ok {
+			t.Fatalf("expected proxy evidence for %q", proxyKey)
+		}
+		if !ev.Proxy {
+			t.Fatalf("%q is derived, must be proxy-marked: %+v", proxyKey, ev)
+		}
+		if ev.Method == "" {
+			t.Fatalf("%q proxy evidence must spell out its derivation", proxyKey)
+		}
+		if ev.Confidence > 0.5 {
+			t.Fatalf("%q proxy evidence must carry lowered confidence, got %v", proxyKey, ev.Confidence)
+		}
+	}
+
+	stars, ok := byKey["stars"]
+	if !ok {
+		t.Fatal("expected stars evidence")
+	}
+	if stars.Proxy || stars.Confidence != 1 {
+		t.Fatalf("stars is measured at full confidence, got %+v", stars)
+	}
+
+	contributors, ok := byKey["contributors"]
+	if !ok {
+		t.Fatal("expected contributors evidence")
+	}
+	if !strings.Contains(contributors.SampleWindow, "100") {
+		t.Fatalf("contributors evidence must declare its 100-sample window, got %q", contributors.SampleWindow)
 	}
 }

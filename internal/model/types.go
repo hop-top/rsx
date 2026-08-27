@@ -9,7 +9,6 @@ type RepoRef struct {
 	Description string   `json:"description,omitempty" table:"Description,priority=2"`
 	Homepage    string   `json:"homepage,omitempty"`
 	Topics      []string `json:"topics,omitempty"`
-	Languages   []string `json:"languages,omitempty"`
 	Private     bool     `json:"private,omitempty"`
 	Archived    bool     `json:"archived,omitempty"`
 	Disabled    bool     `json:"disabled,omitempty"`
@@ -38,10 +37,13 @@ type PolicyResult struct {
 	Passed     bool     `json:"passed" table:"Passed,priority=9"`
 	ExitCode   int      `json:"exit_code"`
 	Vetoes     []string `json:"vetoes,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"`
 	Thresholds []string `json:"thresholds,omitempty"`
 }
 
+// ActivitySignals carries measured activity data only. Signals that
+// would need comment timelines the collectors do not fetch (time to
+// first response, issue response rate) are deliberately absent:
+// zero-valued-or-absent beats fabricated.
 type ActivitySignals struct {
 	Stars                        int        `json:"stars" table:"Stars,priority=5"`
 	Forks                        int        `json:"forks" table:"Forks,priority=4"`
@@ -49,9 +51,7 @@ type ActivitySignals struct {
 	OpenIssues                   int        `json:"open_issues" table:"Issues,priority=5"`
 	OpenPRs                      int        `json:"open_prs" table:"PRs,priority=5"`
 	MergedPRVelocity30d          float64    `json:"merged_pr_velocity_30d"`
-	IssueResponseRate30d         float64    `json:"issue_response_rate_30d"`
 	IssueCloseRate30d            float64    `json:"issue_close_rate_30d"`
-	TimeToFirstResponseHours     float64    `json:"time_to_first_response_hours"`
 	TimeToMergeHours             float64    `json:"time_to_merge_hours"`
 	LatestAcceptedContributionAt *time.Time `json:"latest_accepted_contribution_at,omitempty"`
 	LatestMaintainerActivityAt   *time.Time `json:"latest_maintainer_activity_at,omitempty"`
@@ -63,38 +63,29 @@ type ActivitySignals struct {
 }
 
 type MaintenanceSignals struct {
-	BusFactorProxy           int     `json:"bus_factor_proxy" table:"BusFactor,priority=5"`
-	ContributorConcentration float64 `json:"contributor_concentration"`
-	ActiveMaintainers        int     `json:"active_maintainers" table:"Maintainers,priority=5"`
-	StaleIssues              int     `json:"stale_issues"`
-	StalePRs                 int     `json:"stale_prs"`
-	Archived                 bool    `json:"archived"`
-	Disabled                 bool    `json:"disabled"`
-	BranchProtection         string  `json:"branch_protection,omitempty"`
-	HasChangelog             bool    `json:"has_changelog"`
-	HasRoadmap               bool    `json:"has_roadmap"`
-	HasMaintainerDocs        bool    `json:"has_maintainer_docs"`
+	BusFactorProxy    int  `json:"bus_factor_proxy" table:"BusFactor,priority=5"`
+	ActiveMaintainers int  `json:"active_maintainers" table:"Maintainers,priority=5"`
+	StaleIssues       int  `json:"stale_issues"`
+	StalePRs          int  `json:"stale_prs"`
+	Archived          bool `json:"archived"`
+	Disabled          bool `json:"disabled"`
+	HasChangelog      bool `json:"has_changelog"`
+	HasRoadmap        bool `json:"has_roadmap"`
+	HasMaintainerDocs bool `json:"has_maintainer_docs"`
 }
 
 type AdoptionSignals struct {
-	DependentsCount     int      `json:"dependents_count" table:"Dependents,priority=4"`
-	PackageDownloads30d int      `json:"package_downloads_30d" table:"Downloads,priority=5"`
-	RegistryPackages    []string `json:"registry_packages,omitempty"`
-	DocsHealthy         bool     `json:"docs_healthy" table:"Docs,priority=3"`
-	NotableUsageHints   []string `json:"notable_usage_hints,omitempty"`
+	DependentsCount int  `json:"dependents_count" table:"Dependents,priority=4"`
+	DocsHealthy     bool `json:"docs_healthy" table:"Docs,priority=3"`
 }
 
 type CommunitySignals struct {
 	Contributors      int      `json:"contributors" table:"Contributors,priority=5"`
-	DiscussionLinks   []string `json:"discussion_links,omitempty"`
 	SupportLinks      []string `json:"support_links,omitempty"`
 	HasCodeOfConduct  bool     `json:"has_code_of_conduct" table:"CoC,priority=3"`
 	HasSecurityPolicy bool     `json:"has_security_policy" table:"SecPolicy,priority=4"`
-	Sponsors          []string `json:"sponsors,omitempty"`
 	DiscordURL        string   `json:"discord_url,omitempty"`
 	RedditURL         string   `json:"reddit_url,omitempty"`
-	ForumURLs         []string `json:"forum_urls,omitempty"`
-	ChatURLs          []string `json:"chat_urls,omitempty"`
 }
 
 type SecurityCheck struct {
@@ -108,8 +99,6 @@ type SecuritySignals struct {
 	Checks                  []SecurityCheck `json:"checks,omitempty"`
 	CriticalVulnerabilities int             `json:"critical_vulnerabilities" table:"CritVuls,priority=9"`
 	HighVulnerabilities     int             `json:"high_vulnerabilities" table:"HighVuls,priority=8"`
-	BranchProtection        string          `json:"branch_protection,omitempty" table:"BranchProt,priority=5"`
-	TokenPermissionFindings []string        `json:"token_permission_findings,omitempty"`
 	HasSAST                 bool            `json:"has_sast" table:"SAST,priority=5"`
 	HasFuzzing              bool            `json:"has_fuzzing" table:"Fuzz,priority=4"`
 	HasSignedReleases       bool            `json:"has_signed_releases" table:"Signed,priority=4"`
@@ -123,13 +112,22 @@ type LicenseSignals struct {
 	RiskNotes            []string `json:"risk_notes,omitempty"`
 }
 
+// Evidence is one provenance record for a reported signal: where the
+// value came from, how much of the data was sampled, and how much to
+// trust it. Derived stand-ins are flagged Proxy with the derivation
+// spelled out in Method and a lowered Confidence. The additions over
+// the original shape (Method, SampleWindow, Proxy) are omitempty, so
+// existing consumers keep decoding.
 type Evidence struct {
-	Type       string     `json:"type" table:"Type,priority=8"`
-	Key        string     `json:"key" table:"Key,priority=7"`
-	Value      string     `json:"value" table:"Value,priority=9"`
-	Source     string     `json:"source" table:"Source,priority=6"`
-	ObservedAt *time.Time `json:"observed_at,omitempty" table:"Observed,priority=5"`
-	Confidence float64    `json:"confidence" table:"Conf,priority=4"`
+	Type         string     `json:"type" table:"Type,priority=8"`
+	Key          string     `json:"key" table:"Key,priority=7"`
+	Value        string     `json:"value" table:"Value,priority=9"`
+	Source       string     `json:"source" table:"Source,priority=6"`
+	Method       string     `json:"method,omitempty"`
+	SampleWindow string     `json:"sample_window,omitempty"`
+	Proxy        bool       `json:"proxy,omitempty" table:"Proxy,priority=3"`
+	ObservedAt   *time.Time `json:"observed_at,omitempty" table:"Observed,priority=5"`
+	Confidence   float64    `json:"confidence" table:"Conf,priority=4"`
 }
 
 type Summary struct {

@@ -8,7 +8,7 @@ package collect
 
 import (
 	"context"
-	"strings"
+	"fmt"
 	"time"
 
 	"hop.top/kit/go/integrations/repohost"
@@ -78,13 +78,15 @@ func (c *Collector) Collect(ctx context.Context, target util.RepoTarget) (model.
 		return result, err
 	}
 
+	// Time-to-first-response and issue response rate are deliberately
+	// not reported: both need comment timelines the sampled fetches do
+	// not include, and a constant standing in for a measurement is a
+	// fabrication. Absent beats faked.
 	result.Activity.OpenIssues = countOpenIssues(issues)
 	result.Activity.OpenPRs = countOpenPRs(prs)
 	result.Activity.MergedPRVelocity30d = mergedPRVelocity(prs, 30*24*time.Hour)
 	result.Activity.TimeToMergeHours = avgMergeTime(prs)
-	result.Activity.TimeToFirstResponseHours = avgResponseWindow(issues)
 	result.Activity.IssueCloseRate30d = issueCloseRate(issues, 30*24*time.Hour)
-	result.Activity.IssueResponseRate30d = issueResponseRate(issues)
 	result.Activity.CommitCadence30d = mergedPRVelocity(prs, 30*24*time.Hour)
 	if lastMerged := latestMergedPR(prs); lastMerged != nil {
 		result.Activity.LatestAcceptedContributionAt = lastMerged
@@ -94,13 +96,10 @@ func (c *Collector) Collect(ctx context.Context, target util.RepoTarget) (model.
 	result.Maintenance.Archived = result.Repo.Archived
 	result.Maintenance.StaleIssues = countStaleIssues(issues, 90*24*time.Hour)
 	result.Maintenance.StalePRs = countStalePRs(prs, 90*24*time.Hour)
-	result.Maintenance.BranchProtection = "unknown"
 
-	result.Adoption.RegistryPackages = registryHints(target.Name)
+	result.Security.Checks = []model.SecurityCheck{repositoryVisibilityCheck(result.Repo)}
 
-	result.Security.Checks = []model.SecurityCheck{
-		{Name: "repository_visibility", Score: 10, Status: "ok"},
-	}
+	appendPortableEvidence(&result, target.Provider)
 
 	// License facts come from provider-native enrichment; without it
 	// the license is genuinely unknown.
@@ -198,13 +197,6 @@ func avgMergeTime(prs []repohost.PullRequest) float64 {
 	return total / count
 }
 
-func avgResponseWindow(issues []repohost.Issue) float64 {
-	if len(issues) == 0 {
-		return 0
-	}
-	return 24
-}
-
 func issueCloseRate(issues []repohost.Issue, within time.Duration) float64 {
 	cutoff := time.Now().Add(-within)
 	var total, closed float64
@@ -221,13 +213,6 @@ func issueCloseRate(issues []repohost.Issue, within time.Duration) float64 {
 		return 0
 	}
 	return closed / total
-}
-
-func issueResponseRate(issues []repohost.Issue) float64 {
-	if len(issues) == 0 {
-		return 0
-	}
-	return 0.75
 }
 
 func countStaleIssues(issues []repohost.Issue, age time.Duration) int {
@@ -252,13 +237,86 @@ func countStalePRs(prs []repohost.PullRequest, age time.Duration) int {
 	return n
 }
 
-func registryHints(repo string) []string {
+// repositoryVisibilityCheck scores the fetched visibility state
+// instead of asserting a constant: an archived repository receives no
+// security maintenance, and a private one gets no external scrutiny.
+func repositoryVisibilityCheck(repo model.RepoRef) model.SecurityCheck {
+	check := model.SecurityCheck{Name: "repository_visibility"}
 	switch {
-	case strings.Contains(strings.ToLower(repo), "go"):
-		return []string{"go"}
-	case strings.Contains(strings.ToLower(repo), "js"), strings.Contains(strings.ToLower(repo), "node"):
-		return []string{"npm"}
+	case repo.Archived:
+		check.Score = 2
+		check.Status = "archived"
+		check.Details = []string{"repository is archived; no active security maintenance"}
+	case repo.Private:
+		check.Score = 6
+		check.Status = "private"
+		check.Details = []string{"repository is private; limited external scrutiny"}
 	default:
-		return nil
+		check.Score = 10
+		check.Status = "ok"
+	}
+	return check
+}
+
+// appendPortableEvidence records provenance for every populated
+// portable signal: source endpoint, sample window, confidence, and an
+// explicit proxy flag with the derivation spelled out where the value
+// is a stand-in rather than a measurement.
+func appendPortableEvidence(result *model.AnalysisResult, provider string) {
+	observed := result.ObservedAt
+	prSource := provider + "/pulls"
+	issueSource := provider + "/issues"
+	prWindow := fmt.Sprintf("latest %d PRs", sampleLimit)
+	issueWindow := fmt.Sprintf("latest %d issues", sampleLimit)
+
+	add := func(key, value, source, window, method string, confidence float64, proxy bool) {
+		result.Evidence = append(result.Evidence, model.Evidence{
+			Type:         provider,
+			Key:          key,
+			Value:        value,
+			Source:       source,
+			Method:       method,
+			SampleWindow: window,
+			Proxy:        proxy,
+			ObservedAt:   &observed,
+			Confidence:   confidence,
+		})
+	}
+
+	activity := result.Activity
+	if activity.OpenPRs > 0 {
+		add("open_prs", fmt.Sprintf("%d", activity.OpenPRs), prSource, prWindow, "", 0.9, false)
+	}
+	if activity.OpenIssues > 0 {
+		add("open_issues", fmt.Sprintf("%d", activity.OpenIssues), issueSource, issueWindow, "", 0.9, false)
+	}
+	if activity.MergedPRVelocity30d > 0 {
+		add("merged_pr_velocity_30d", fmt.Sprintf("%g", activity.MergedPRVelocity30d), prSource, prWindow,
+			"merge time approximated by PR last-update timestamp", 0.8, false)
+	}
+	if activity.TimeToMergeHours > 0 {
+		add("time_to_merge_hours", fmt.Sprintf("%.1f", activity.TimeToMergeHours), prSource, prWindow,
+			"merge time approximated by PR last-update timestamp", 0.8, false)
+	}
+	if activity.IssueCloseRate30d > 0 {
+		add("issue_close_rate_30d", fmt.Sprintf("%.2f", activity.IssueCloseRate30d), issueSource, issueWindow, "", 0.9, false)
+	}
+	if activity.CommitCadence30d > 0 {
+		add("commit_cadence_30d", fmt.Sprintf("%g", activity.CommitCadence30d), prSource, prWindow,
+			"merged-PR velocity stand-in; commits not sampled", 0.4, true)
+	}
+	if activity.LatestMaintainerActivityAt != nil {
+		add("latest_maintainer_activity_at", activity.LatestMaintainerActivityAt.Format(time.RFC3339), prSource, prWindow,
+			"last merged-PR update stand-in; maintainer actions not sampled", 0.5, true)
+	}
+	if activity.LatestAcceptedContributionAt != nil {
+		add("latest_accepted_contribution_at", activity.LatestAcceptedContributionAt.Format(time.RFC3339), prSource, prWindow,
+			"last merged-PR update timestamp", 0.8, false)
+	}
+	if result.Maintenance.StaleIssues > 0 {
+		add("stale_issues", fmt.Sprintf("%d", result.Maintenance.StaleIssues), issueSource, issueWindow, "", 0.9, false)
+	}
+	if result.Maintenance.StalePRs > 0 {
+		add("stale_prs", fmt.Sprintf("%d", result.Maintenance.StalePRs), prSource, prWindow, "", 0.9, false)
 	}
 }

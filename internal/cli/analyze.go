@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -62,6 +63,8 @@ func newExplainCmd(app *App) *cobra.Command {
 				return err
 			}
 			fmt.Println(output.AnalysisPretty(result, app.Styles))
+			fmt.Print(explainScoreDrivers(result))
+			fmt.Print(explainEvidence(result))
 			if len(result.Policy.Vetoes) == 0 && len(result.Policy.Thresholds) == 0 {
 				fmt.Println("\nPrimary explanation")
 				fmt.Printf("  - %s\n", result.Summary.Deterministic)
@@ -83,6 +86,68 @@ func newExplainCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
 	cmd.Flags().StringVarP(&profile, "policy-profile", "P", app.Config.DefaultPolicy, "policy profile")
 	return cmd
+}
+
+// explainScoreDrivers renders each category's weighted contribution
+// to the overall score with the metrics behind it, largest
+// contribution first, so the pretty path answers "why this score"
+// without --json.
+func explainScoreDrivers(result model.AnalysisResult) string {
+	if len(result.Scores.Categories) == 0 {
+		return ""
+	}
+	categories := make([]model.CategoryScore, 0, len(result.Scores.Categories))
+	for _, category := range result.Scores.Categories {
+		categories = append(categories, category)
+	}
+	sort.Slice(categories, func(i, j int) bool {
+		ci, cj := categories[i].Score*categories[i].Weight, categories[j].Score*categories[j].Weight
+		if ci != cj {
+			return ci > cj
+		}
+		return categories[i].ID < categories[j].ID
+	})
+
+	var b strings.Builder
+	b.WriteString("\nScore drivers\n")
+	for _, category := range categories {
+		fmt.Fprintf(&b, "  %-16s %4.1f × %.2f = %.2f", category.Label, category.Score, category.Weight, category.Score*category.Weight)
+		if len(category.Metrics) > 0 {
+			keys := make([]string, 0, len(category.Metrics))
+			for key := range category.Metrics {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, key := range keys {
+				parts = append(parts, fmt.Sprintf("%s=%g", key, category.Metrics[key]))
+			}
+			fmt.Fprintf(&b, "  [%s]", strings.Join(parts, " "))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// explainEvidence renders the provenance behind the signals: source,
+// confidence, sample window, and the derivation for proxy values.
+func explainEvidence(result model.AnalysisResult) string {
+	if len(result.Evidence) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nEvidence\n")
+	for _, ev := range result.Evidence {
+		detail := fmt.Sprintf("%s, conf %.2f", ev.Source, ev.Confidence)
+		if ev.SampleWindow != "" {
+			detail += ", " + ev.SampleWindow
+		}
+		if ev.Proxy {
+			detail += ", proxy: " + ev.Method
+		}
+		fmt.Fprintf(&b, "  %s = %s  (%s)\n", ev.Key, ev.Value, detail)
+	}
+	return b.String()
 }
 
 func addAnalyzeFlags(cmd *cobra.Command, flags *analyzeFlagValues) {

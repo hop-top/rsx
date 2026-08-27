@@ -228,30 +228,98 @@ func (c *Client) Enrich(ctx context.Context, target util.RepoTarget, result *mod
 	}
 	result.License = license
 
-	result.Evidence = append(result.Evidence,
-		model.Evidence{Type: "github", Key: "stars", Value: fmt.Sprintf("%d", result.Activity.Stars), Source: "github/repos", Confidence: 1},
-		model.Evidence{Type: "github", Key: "contributors", Value: fmt.Sprintf("%d", result.Community.Contributors), Source: "github/contributors", Confidence: 0.95},
-	)
-	if hasCodeOfConduct {
-		result.Evidence = append(result.Evidence, model.Evidence{
-			Type:       "github",
-			Key:        "code_of_conduct",
-			Value:      "detected",
-			Source:     "github/contents",
-			Confidence: 0.95,
-		})
+	appendEnrichmentEvidence(result, len(releases))
+
+	return nil
+}
+
+const (
+	contributorSampleWindow = "first 100 contributors"
+	releaseSampleWindow     = "latest 20 releases"
+)
+
+// appendEnrichmentEvidence records provenance for every populated
+// GitHub-native signal. Measured values carry their endpoint and
+// sample window; derived stand-ins are flagged as proxies with the
+// derivation in Method and a confidence matching how weak the
+// stand-in is.
+func appendEnrichmentEvidence(result *model.AnalysisResult, releaseCount int) {
+	observed := result.ObservedAt
+	if observed.IsZero() {
+		observed = time.Now().UTC()
 	}
-	if hasSecurityPolicy {
+
+	add := func(key, value, source, window, method string, confidence float64, proxy bool) {
 		result.Evidence = append(result.Evidence, model.Evidence{
-			Type:       "github",
-			Key:        "security_policy",
-			Value:      "detected",
-			Source:     "github/contents",
-			Confidence: 0.95,
+			Type:         "github",
+			Key:          key,
+			Value:        value,
+			Source:       source,
+			Method:       method,
+			SampleWindow: window,
+			Proxy:        proxy,
+			ObservedAt:   &observed,
+			Confidence:   confidence,
 		})
 	}
 
-	return nil
+	add("stars", fmt.Sprintf("%d", result.Activity.Stars), "github/repos", "", "", 1, false)
+	add("forks", fmt.Sprintf("%d", result.Activity.Forks), "github/repos", "", "", 1, false)
+	add("watchers", fmt.Sprintf("%d", result.Activity.Watchers), "github/repos", "", "", 1, false)
+	add("contributors", fmt.Sprintf("%d", result.Community.Contributors), "github/contributors", contributorSampleWindow, "", 0.95, false)
+
+	if result.Maintenance.ActiveMaintainers > 0 {
+		add("active_maintainers", fmt.Sprintf("%d", result.Maintenance.ActiveMaintainers), "github/contributors", contributorSampleWindow,
+			"min(3, contributor count); maintainer roles not sampled", 0.4, true)
+	}
+	if result.Maintenance.BusFactorProxy > 0 {
+		add("bus_factor_proxy", fmt.Sprintf("%d", result.Maintenance.BusFactorProxy), "github/contributors", contributorSampleWindow,
+			"min(5, contributor count); commit distribution not sampled", 0.4, true)
+	}
+	if result.Adoption.DependentsCount > 0 {
+		add("dependents_count", fmt.Sprintf("%d", result.Adoption.DependentsCount), "github/repos", "",
+			"stars/20 estimate; dependents not sampled", 0.3, true)
+	}
+	if result.Adoption.DocsHealthy {
+		add("docs_healthy", "true", "github/repos", "",
+			"homepage URL present; docs content not sampled", 0.4, true)
+	}
+
+	if releaseCount > 0 {
+		add("last_release", result.Activity.LastRelease, "github/releases", releaseSampleWindow, "", 0.95, false)
+		add("release_cadence_90d", fmt.Sprintf("%g", result.Activity.ReleaseCadence90d), "github/releases", releaseSampleWindow, "", 0.9, false)
+	}
+	if result.Security.HasSignedReleases {
+		add("has_signed_releases", "true", "github/releases", releaseSampleWindow,
+			"releases exist; signatures not verified", 0.2, true)
+	}
+	if result.Security.HasSAST {
+		add("has_sast", "true", "github/contents", "",
+			"workflow filename match; workflow content not sampled", 0.6, true)
+	}
+	if result.Security.HasFuzzing {
+		add("has_fuzzing", "true", "github/contents", "",
+			"workflow filename match; workflow content not sampled", 0.6, true)
+	}
+
+	if result.Maintenance.HasChangelog {
+		add("has_changelog", "detected", "github/contents", "", "", 0.9, false)
+	}
+	if result.Maintenance.HasRoadmap {
+		add("has_roadmap", "detected", "github/contents", "", "", 0.9, false)
+	}
+	if result.Maintenance.HasMaintainerDocs {
+		add("has_maintainer_docs", "detected", "github/contents", "", "", 0.9, false)
+	}
+	if result.Community.HasCodeOfConduct {
+		add("code_of_conduct", "detected", "github/contents", "", "", 0.95, false)
+	}
+	if result.Community.HasSecurityPolicy {
+		add("security_policy", "detected", "github/contents", "", "", 0.95, false)
+	}
+	if !result.License.Unknown && result.License.SPDX != "" {
+		add("license_spdx", result.License.SPDX, "github/repos", "", "", 1, false)
+	}
 }
 
 func (c *Client) fetchRepo(ctx context.Context, owner, repo string) (repoResponse, error) {
