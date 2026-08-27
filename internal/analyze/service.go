@@ -8,8 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"hop.top/kit/go/ai/llm"
+	"hop.top/kit/go/runtime/bus"
 	"hop.top/rsx/internal/cache"
 	"hop.top/rsx/internal/config"
+	"hop.top/rsx/internal/events"
 	gh "hop.top/rsx/internal/github"
 	"hop.top/rsx/internal/manifest"
 	"hop.top/rsx/internal/model"
@@ -23,14 +26,18 @@ type Service struct {
 	cfg       config.Config
 	cache     *cache.Store
 	gh        *gh.Client
+	bus       bus.Bus
+	llm       *llm.Client
 	scorecard security.ScorecardCollector
 }
 
-func New(cfg config.Config, store *cache.Store) *Service {
+func New(cfg config.Config, store *cache.Store, b bus.Bus, l *llm.Client, ghToken string) *Service {
 	return &Service{
 		cfg:   cfg,
 		cache: store,
-		gh:    gh.New(cfg.GitHubToken),
+		gh:    gh.New(ghToken),
+		bus:   b,
+		llm:   l,
 	}
 }
 
@@ -40,6 +47,11 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 		return model.AnalysisResult{}, err
 	}
 	slug := owner + "/" + repo
+
+	if refresh && s.bus != nil {
+		_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoCacheCleared, "rsx", slug))
+	}
+
 	if !refresh && s.cache != nil {
 		if cached, ok, err := s.cache.Get(ctx, slug); err == nil && ok {
 			return cached, nil
@@ -62,6 +74,16 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 	}
 	score.Build(&result)
 	result.Policy = policy.Apply(&result, policy.BuiltIn(profile))
+
+	if s.bus != nil {
+		_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoAuditDone, "rsx", result))
+		if !result.Policy.Passed {
+			_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoAuditVetoed, "rsx", result))
+		} else {
+			_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoAuditPassed, "rsx", result))
+		}
+	}
+
 	if s.cfg.AI.Enabled {
 		result.Summary.AIEnabled = true
 		result.Summary.Recommendation = buildRecommendation(result)
@@ -115,6 +137,11 @@ func (s *Service) Scan(ctx context.Context, path, mode, profile string, refresh 
 	if err != nil {
 		return model.ScanResult{}, err
 	}
+
+	if refresh && s.bus != nil {
+		_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoCacheCleared, "rsx", path))
+	}
+
 	manifestsFound, deps, err := manifest.Scan(path)
 	if err != nil {
 		return model.ScanResult{}, err
@@ -159,6 +186,11 @@ func (s *Service) Scan(ctx context.Context, path, mode, profile string, refresh 
 			result.TopRisks = append(result.TopRisks, fmt.Sprintf("%s score %.1f", analysis.Repo.URL, analysis.Scores.Overall))
 		}
 	}
+
+	if s.bus != nil {
+		_ = s.bus.Publish(ctx, bus.NewEvent(events.RepoAuditDone, "rsx", result))
+	}
+
 	return result, nil
 }
 

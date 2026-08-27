@@ -30,11 +30,9 @@ func (s *androidScanner) Detect(dir string) ([]string, error) {
 	return paths, nil
 }
 
-var (
-	// Matches: implementation 'com.google.code.gson:gson:2.8.6'
-	// Matches: api "org.jetbrains.kotlin:kotlin-stdlib:1.9.0"
-	gradleDepRegex = regexp.MustCompile(`(implementation|api|setup|classpath)\s+['"]([^'":]+):([^'":]+):([^'"]+)['"]`)
-)
+// Matches: implementation 'com.google.code.gson:gson:2.8.6'
+// Matches: api "org.jetbrains.kotlin:kotlin-stdlib:1.9.0"
+var gradleDepRegex = regexp.MustCompile(`(implementation|api|setup|classpath)\s+['"]([^'":]+):([^'":]+):([^'"]+)['"]`)
 
 func (s *androidScanner) Parse(path string) ([]model.DependencyRef, error) {
 	file, err := os.Open(path)

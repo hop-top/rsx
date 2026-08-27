@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kitcli "hop.top/kit/go/console/cli"
 	"hop.top/rsx/internal/model"
 	"hop.top/rsx/internal/output"
 )
@@ -21,7 +22,10 @@ func newPolicyCmd(app *App) *cobra.Command {
 	testCmd := &cobra.Command{
 		Use:   "test <owner/repo|github-url|path>",
 		Short: "Run scoring and policy gates",
-		Args:  cobra.ExactArgs(1),
+		Long: "Score a repository or a local manifest directory against the " +
+			"active policy profile. Exits non-zero when a gate fails, making it " +
+			"suitable for CI.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := args[0]
 			info, statErr := os.Stat(target)
@@ -30,7 +34,7 @@ func newPolicyCmd(app *App) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := emitPolicyResult(result, asJSON); err != nil {
+				if err := emitPolicyResult(app, result, asJSON); err != nil {
 					return err
 				}
 				if len(result.PolicyFailures) > 0 {
@@ -42,7 +46,7 @@ func newPolicyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := emitPolicyResult(result, asJSON); err != nil {
+			if err := emitPolicyResult(app, result, asJSON); err != nil {
 				return err
 			}
 			if !result.Policy.Passed {
@@ -51,6 +55,8 @@ func newPolicyCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(testCmd, kitcli.SideEffectRead)
+	kitcli.SetIdempotency(testCmd, kitcli.IdempotencyYes)
 	testCmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
 	testCmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
 	testCmd.Flags().BoolVar(&refresh, "refresh", false, "bypass cache")
@@ -59,7 +65,7 @@ func newPolicyCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func emitPolicyResult(result any, asJSON bool) error {
+func emitPolicyResult(app *App, result any, asJSON bool) error {
 	if asJSON {
 		rendered, err := output.JSON(result)
 		if err != nil {
@@ -70,9 +76,10 @@ func emitPolicyResult(result any, asJSON bool) error {
 	}
 	switch typed := result.(type) {
 	case model.AnalysisResult:
-		fmt.Println(output.AnalysisPretty(typed))
+		fmt.Println(output.AnalysisPretty(typed, app.Styles))
 	case model.ScanResult:
-		fmt.Println(output.ScanPretty(typed))
+		fmt.Println(output.ScanPretty(typed, app.Styles))
+
 	default:
 		rendered, err := output.JSON(result)
 		if err != nil {

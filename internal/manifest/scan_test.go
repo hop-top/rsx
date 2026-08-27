@@ -144,7 +144,9 @@ func TestScanAllEcosystems(t *testing.T) {
 			base := dir
 			if tt.subdir != "" {
 				base = filepath.Join(dir, tt.subdir)
-				os.MkdirAll(base, 0o755)
+				if err := os.MkdirAll(base, 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			path := filepath.Join(base, tt.file)
 			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {

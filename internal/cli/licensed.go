@@ -2,6 +2,8 @@ package cli
 
 import (
 	"github.com/spf13/cobra"
+
+	kitcli "hop.top/kit/go/console/cli"
 )
 
 func newLicensedCmd(app *App) *cobra.Command {
@@ -25,7 +27,10 @@ func newCacheCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cache [path]",
 		Short: "Cache dependency analysis results (supports NuGet obj directory)",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Scan dependency manifests under a local path and warm the rsx " +
+			"analysis cache for every discovered dependency, mirroring the " +
+			"licensed cache workflow.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := "."
 			if len(args) == 1 {
@@ -40,6 +45,8 @@ func newCacheCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectWriteLocal)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
 	cmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "bypass cache")
@@ -47,13 +54,19 @@ func newCacheCmd(app *App) *cobra.Command {
 }
 
 func newStatusCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "status [path]",
 		Short: "Check dependency status (alias for audit)",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Audit dependency manifests under a local path and report scores " +
+			"and policy outcomes. Alias for `rsx audit` matching the licensed " +
+			"status workflow.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			auditCmd := newAuditCmd(app)
 			return auditCmd.RunE(cmd, args)
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	return cmd
 }

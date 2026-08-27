@@ -6,28 +6,20 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
-
+	"hop.top/kit/go/console/tui/styles"
 	"hop.top/rsx/internal/model"
 )
 
-var (
-	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
-	goodStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
-	badStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
-	mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-)
-
-func AnalysisPretty(result model.AnalysisResult) string {
+func AnalysisPretty(result model.AnalysisResult, s styles.Styles) string {
 	var b strings.Builder
-	status := goodStyle.Render("PASS")
+	status := s.Success.Render("PASS")
 	if !result.Policy.Passed {
-		status = badStyle.Render("FAIL")
+		status = s.Error.Render("FAIL")
 	}
-	fmt.Fprintf(&b, "%s\n", titleStyle.Render(result.Repo.Owner+"/"+result.Repo.Name))
+	fmt.Fprintf(&b, "%s\n", s.Title.Render(result.Repo.Owner+"/"+result.Repo.Name))
 	fmt.Fprintf(&b, "%s  score %.1f/10  mode %s  policy %s\n", status, result.Scores.Overall, result.Mode, result.Policy.Profile)
 	if result.Repo.Description != "" {
-		fmt.Fprintf(&b, "%s\n", mutedStyle.Render(result.Repo.Description))
+		fmt.Fprintf(&b, "%s\n", s.Muted.Render(result.Repo.Description))
 	}
 	fmt.Fprintf(&b, "stars %d  forks %d  open issues %d  open PRs %d\n",
 		result.Activity.Stars, result.Activity.Forks, result.Activity.OpenIssues, result.Activity.OpenPRs)
@@ -78,9 +70,9 @@ func JSON(v any) (string, error) {
 	return string(data), nil
 }
 
-func ScanPretty(result model.ScanResult) string {
+func ScanPretty(result model.ScanResult, s styles.Styles) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n", titleStyle.Render("Audit "+result.Path))
+	fmt.Fprintf(&b, "%s\n", s.Title.Render("Audit "+result.Path))
 	fmt.Fprintf(&b, "manifests %d  dependencies %d  unresolved %d\n", len(result.Manifests), len(result.Dependencies), len(result.Unresolved))
 	for _, analysis := range result.Analyses {
 		fmt.Fprintf(&b, "  %-32s %.1f\n", analysis.Repo.Owner+"/"+analysis.Repo.Name, analysis.Scores.Overall)
@@ -94,9 +86,9 @@ func ScanPretty(result model.ScanResult) string {
 	return b.String()
 }
 
-func MultiAnalysisPretty(results []model.AnalysisResult) string {
+func MultiAnalysisPretty(results []model.AnalysisResult, s styles.Styles) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n", titleStyle.Render("Analysis summary"))
+	fmt.Fprintf(&b, "%s\n", s.Title.Render("Analysis summary"))
 	fmt.Fprintf(&b, "%-30s %-6s %-8s %-8s %-8s\n", "repo", "score", "policy", "issues", "prs")
 	for _, result := range results {
 		status := "pass"
@@ -114,9 +106,9 @@ func MultiAnalysisPretty(results []model.AnalysisResult) string {
 	return b.String()
 }
 
-func ComparePretty(result model.CompareResult) string {
+func ComparePretty(result model.CompareResult, s styles.Styles) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n", titleStyle.Render("Comparison"))
+	fmt.Fprintf(&b, "%s\n", s.Title.Render("Comparison"))
 	fmt.Fprintf(&b, "%-30s %-6s %-10s %-10s %-10s %-10s\n", "repo", "score", "security", "activity", "maint", "license")
 	for _, item := range result.Results {
 		fmt.Fprintf(&b, "%-30s %-6.1f %-10.1f %-10.1f %-10.1f %-10.1f\n",

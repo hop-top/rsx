@@ -10,7 +10,7 @@ import (
 )
 
 func TestLicensedCommand(t *testing.T) {
-	app, err := NewApp()
+	app, err := NewApp(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestLicensedCommand(t *testing.T) {
 	}
 
 	root := newTestRoot(app)
-	
+
 	// Test 'rsx licensed cache'
 	buf := new(bytes.Buffer)
 	root.Cmd.SetOut(buf)

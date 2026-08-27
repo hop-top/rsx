@@ -5,17 +5,20 @@ import (
 	"path/filepath"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	"hop.top/kit/go/core/config"
 	"hop.top/kit/go/core/xdg"
+	"hop.top/kit/go/storage/secret"
+	_ "hop.top/kit/go/storage/secret/env"
 	"hop.top/rsx/internal/version"
-	"gopkg.in/yaml.v3"
 )
 
 type AIConfig struct {
-	Enabled        bool `yaml:"enabled"`
-	Summary        bool `yaml:"summary"`
-	Recommendation bool `yaml:"recommendation"`
-	FAQ            bool `yaml:"faq"`
+	Enabled        bool   `yaml:"enabled"`
+	LLM            string `yaml:"llm"` // kit URI e.g. openai://gpt-4o
+	Summary        bool   `yaml:"summary"`
+	Recommendation bool   `yaml:"recommendation"`
+	FAQ            bool   `yaml:"faq"`
 }
 
 type CacheConfig struct {
@@ -25,12 +28,11 @@ type CacheConfig struct {
 
 type Config struct {
 	Version       string             `yaml:"-"`
-	GitHubToken   string             `yaml:"github_token"`
-	OpenAIKey     string             `yaml:"openai_key"`
 	DefaultMode   string             `yaml:"default_mode"`
 	DefaultPolicy string             `yaml:"default_policy"`
 	AI            AIConfig           `yaml:"ai"`
 	Cache         CacheConfig        `yaml:"cache"`
+	Secrets       secret.Config      `yaml:"secrets"`
 	Checks        map[string]bool    `yaml:"checks"`
 	Multipliers   map[string]float64 `yaml:"multipliers"`
 }
@@ -43,6 +45,7 @@ func Default() Config {
 		DefaultPolicy: "balanced",
 		AI: AIConfig{
 			Enabled:        false,
+			LLM:            "openai://gpt-4o",
 			Summary:        true,
 			Recommendation: true,
 			FAQ:            true,
@@ -50,6 +53,9 @@ func Default() Config {
 		Cache: CacheConfig{
 			Path: filepath.Join(cacheDir, "rsx", "cache.db"),
 			TTL:  24 * time.Hour,
+		},
+		Secrets: secret.Config{
+			Backend: "env",
 		},
 		Checks: map[string]bool{},
 		Multipliers: map[string]float64{
@@ -64,13 +70,6 @@ func configOptions() config.Options {
 		UserConfigPath: filepath.Join(userPath, "config.yaml"),
 		EnvOverride: func(v any) {
 			cfg := v.(*Config)
-			if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-				cfg.GitHubToken = tok
-			}
-			if key := os.Getenv("OPENAI_API_KEY"); key != "" {
-				cfg.OpenAIKey = key
-				cfg.AI.Enabled = true
-			}
 			if path := os.Getenv("RSX_CACHE_PATH"); path != "" {
 				cfg.Cache.Path = path
 			}
@@ -96,7 +95,7 @@ func Save(cfg Config) (string, error) {
 	// as kit/config.Set is for dotted keys.
 	// We use kit/config to Load, which is the important part for layering.
 	// But let's try to use kit/config.Set for SetKey below.
-	
+
 	// Implementation note: kit/config doesn't have a SaveFullStruct yet,
 	// so we use a simple write for the user config file.
 	data, err := yaml.Marshal(cfg)

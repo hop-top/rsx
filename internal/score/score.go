@@ -64,7 +64,7 @@ func Build(result *model.AnalysisResult) {
 		licenseScore += 1
 	}
 
-	communityScore := scaleFloat(float64(result.Community.Contributors), 0, 50, 2, 6)
+	communityScore := scaleFloat(float64(result.Community.Contributors), 50, 2, 6)
 	if result.Community.HasCodeOfConduct {
 		communityScore += 1
 	}
@@ -75,10 +75,10 @@ func Build(result *model.AnalysisResult) {
 		communityScore += 1
 	}
 
-	activityScore := scaleFloat(float64(result.Activity.Stars), 0, 10_000, 1, 3) +
-		scaleFloat(float64(result.Activity.OpenPRs), 0, 100, 0, 1) +
-		scaleFloat(result.Activity.CommitCadence30d, 0, 60, 0, 3) +
-		scaleFloat(result.Activity.MergedPRVelocity30d, 0, 40, 0, 2)
+	activityScore := scaleFloat(float64(result.Activity.Stars), 10_000, 1, 3) +
+		scaleFloat(float64(result.Activity.OpenPRs), 100, 0, 1) +
+		scaleFloat(result.Activity.CommitCadence30d, 60, 0, 3) +
+		scaleFloat(result.Activity.MergedPRVelocity30d, 40, 0, 2)
 	if result.Activity.LatestMaintainerActivityAt != nil && time.Since(*result.Activity.LatestMaintainerActivityAt) < 45*24*time.Hour {
 		activityScore += 1
 	}
@@ -100,8 +100,8 @@ func Build(result *model.AnalysisResult) {
 		maintenanceScore += 1
 	}
 
-	adoptionScore := scaleFloat(float64(result.Adoption.DependentsCount), 0, 5_000, 0, 4) +
-		scaleFloat(float64(result.Adoption.PackageDownloads30d), 0, 500_000, 0, 4)
+	adoptionScore := scaleFloat(float64(result.Adoption.DependentsCount), 5_000, 0, 4) +
+		scaleFloat(float64(result.Adoption.PackageDownloads30d), 500_000, 0, 4)
 	if len(result.Adoption.RegistryPackages) > 0 {
 		adoptionScore += 1
 	}
@@ -200,14 +200,14 @@ func boolAsScore(v bool) float64 {
 	return 0
 }
 
-func scaleFloat(v, min, max, outMin, outMax float64) float64 {
-	if v <= min {
+func scaleFloat(v, max, outMin, outMax float64) float64 {
+	if v <= 0 {
 		return outMin
 	}
 	if v >= max {
 		return outMax
 	}
-	return outMin + ((v-min)/(max-min))*(outMax-outMin)
+	return outMin + (v/max)*(outMax-outMin)
 }
 
 func clamp(v float64) float64 {

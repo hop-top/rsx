@@ -6,6 +6,8 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
+	kitcli "hop.top/kit/go/console/cli"
+	kitcliconfig "hop.top/kit/go/console/cli/config"
 	"hop.top/rsx/internal/config"
 )
 
@@ -14,6 +16,8 @@ func newConfigCmd(app *App) *cobra.Command {
 		Use:   "config",
 		Short: "Manage local configuration",
 	}
+
+	kitcliconfig.RegisterPathSubcommands(cmd, "rsx")
 
 	cmd.AddCommand(
 		newConfigInitCmd(app),
@@ -24,15 +28,28 @@ func newConfigCmd(app *App) *cobra.Command {
 }
 
 func newConfigInitCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Interactive configuration setup",
+		Long: "Walk through an interactive form to set the GitHub token, OpenAI " +
+			"key, default mode, and default policy, then save the result to the " +
+			"rsx config file and secret store.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
 			cfg := app.Config
+			var ghToken, openAIKey string
+
+			if s, err := app.Secrets.Get(ctx, "GITHUB_TOKEN"); err == nil {
+				ghToken = string(s.Value)
+			}
+			if s, err := app.Secrets.Get(ctx, "OPENAI_API_KEY"); err == nil {
+				openAIKey = string(s.Value)
+			}
+
 			form := huh.NewForm(
 				huh.NewGroup(
-					huh.NewInput().Title("GitHub token").Value(&cfg.GitHubToken),
-					huh.NewInput().Title("OpenAI API key").Value(&cfg.OpenAIKey),
+					huh.NewInput().Title("GitHub token").Value(&ghToken),
+					huh.NewInput().Title("OpenAI API key").Value(&openAIKey),
 					huh.NewSelect[string]().Title("Default mode").Options(
 						huh.NewOption("quick", "quick"),
 						huh.NewOption("deep", "deep"),
@@ -48,6 +65,14 @@ func newConfigInitCmd(app *App) *cobra.Command {
 			if err := form.Run(); err != nil {
 				return err
 			}
+
+			if ghToken != "" {
+				_ = app.Secrets.Set(ctx, "GITHUB_TOKEN", []byte(ghToken))
+			}
+			if openAIKey != "" {
+				_ = app.Secrets.Set(ctx, "OPENAI_API_KEY", []byte(openAIKey))
+			}
+
 			path, err := config.Save(cfg)
 			if err != nil {
 				return err
@@ -56,41 +81,79 @@ func newConfigInitCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectWriteLocal)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	return cmd
 }
 
 func newConfigSetCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "set <key> <value>",
 		Short: "Set a configuration value",
-		Args:  cobra.ExactArgs(2),
+		Long: "Set a single configuration key. Token keys (github_token, " +
+			"openai_key) are written to the secret store; everything else goes " +
+			"to the rsx config file.",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
 			key, value := args[0], args[1]
-			if err := config.SetKey(key, value); err != nil {
-				return err
+
+			switch key {
+			case "github_token", "GITHUB_TOKEN":
+				if err := app.Secrets.Set(ctx, "GITHUB_TOKEN", []byte(value)); err != nil {
+					return err
+				}
+			case "openai_key", "OPENAI_API_KEY":
+				if err := app.Secrets.Set(ctx, "OPENAI_API_KEY", []byte(value)); err != nil {
+					return err
+				}
+			default:
+				if err := config.SetKey(key, value); err != nil {
+					return err
+				}
 			}
 			fmt.Printf("Configured %s = %s\n", key, value)
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectWriteLocal)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	return cmd
 }
 
 func newConfigShowCmd(app *App) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "show",
 		Short: "Show current configuration",
+		Long: "Print the effective rsx configuration, with stored secrets " +
+			"masked.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
 			cfg, err := config.Load()
 			if err != nil {
 				return err
 			}
-			fmt.Printf("GitHub Token: %s\n", mask(cfg.GitHubToken))
-			fmt.Printf("OpenAI Key:   %s\n", mask(cfg.OpenAIKey))
+
+			ghToken := ""
+			if s, err := app.Secrets.Get(ctx, "GITHUB_TOKEN"); err == nil {
+				ghToken = string(s.Value)
+			}
+			openAIKey := ""
+			if s, err := app.Secrets.Get(ctx, "OPENAI_API_KEY"); err == nil {
+				openAIKey = string(s.Value)
+			}
+
+			fmt.Printf("GitHub Token: %s\n", mask(ghToken))
+			fmt.Printf("OpenAI Key:   %s\n", mask(openAIKey))
 			fmt.Printf("Default Mode: %s\n", cfg.DefaultMode)
 			fmt.Printf("Default Policy: %s\n", cfg.DefaultPolicy)
 			fmt.Printf("AI Enabled:   %v\n", cfg.AI.Enabled)
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	return cmd
 }
 
 func mask(s string) string {

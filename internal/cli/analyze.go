@@ -7,6 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	kitcli "hop.top/kit/go/console/cli"
+	"hop.top/kit/go/console/markdown"
 	"hop.top/rsx/internal/model"
 	"hop.top/rsx/internal/output"
 )
@@ -29,11 +31,17 @@ func newAnalyzeCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "analyze <owner/repo|github-url> [more repos...]",
 		Short: "Analyze one or more GitHub repositories",
-		Args:  cobra.MinimumNArgs(1),
+		Long: "Fetch signals for one or more GitHub repositories, score them, and " +
+			"apply the active policy profile. Results are cached locally; use " +
+			"--refresh to bypass the cache. Exits 3 when any repo fails policy.",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAnalyze(cmd, app, args, flags)
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	kitcli.SetTopLevelVerb(cmd)
 	addAnalyzeFlags(cmd, &flags)
 	return cmd
 }
@@ -44,13 +52,16 @@ func newExplainCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "explain <owner/repo|github-url>",
 		Short: "Explain why a repo passed, failed, or is risky",
-		Args:  cobra.ExactArgs(1),
+		Long: "Analyze a repository and print the primary explanation for its " +
+			"policy outcome: the vetoes and threshold breaches that drove the " +
+			"pass/fail decision.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := app.Service.Analyze(cmd.Context(), args[0], mode, profile, false)
 			if err != nil {
 				return err
 			}
-			fmt.Println(output.AnalysisPretty(result))
+			fmt.Println(output.AnalysisPretty(result, app.Styles))
 			if len(result.Policy.Vetoes) == 0 && len(result.Policy.Thresholds) == 0 {
 				fmt.Println("\nPrimary explanation")
 				fmt.Printf("  - %s\n", result.Summary.Deterministic)
@@ -66,6 +77,9 @@ func newExplainCmd(app *App) *cobra.Command {
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	kitcli.SetTopLevelVerb(cmd)
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
 	cmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
 	return cmd
@@ -86,7 +100,7 @@ func runAnalyze(cmd *cobra.Command, app *App, args []string, flags analyzeFlagVa
 		if err != nil {
 			return err
 		}
-		if err := printAnalysis(result, flags.asJSON, flags.asMarkdown); err != nil {
+		if err := printAnalysis(app, result, flags.asJSON, flags.asMarkdown); err != nil {
 			return err
 		}
 		if !result.Policy.Passed {
@@ -106,12 +120,12 @@ func runAnalyze(cmd *cobra.Command, app *App, args []string, flags analyzeFlagVa
 		}
 		fmt.Println(rendered)
 	} else {
-		fmt.Println(output.MultiAnalysisPretty(results))
+		fmt.Println(output.MultiAnalysisPretty(results, app.Styles))
 		if flags.details {
 			sort.SliceStable(results, func(i, j int) bool { return argsIndex(results[i], args) < argsIndex(results[j], args) })
 			for _, result := range results {
 				fmt.Println()
-				fmt.Println(output.AnalysisPretty(result))
+				fmt.Println(output.AnalysisPretty(result, app.Styles))
 			}
 		}
 	}
@@ -133,7 +147,7 @@ func argsIndex(result model.AnalysisResult, inputs []string) int {
 	return len(inputs)
 }
 
-func printAnalysis(result any, asJSON, asMarkdown bool) error {
+func printAnalysis(app *App, result any, asJSON, asMarkdown bool) error {
 	if asJSON {
 		rendered, err := output.JSON(result)
 		if err != nil {
@@ -145,10 +159,11 @@ func printAnalysis(result any, asJSON, asMarkdown bool) error {
 	switch typed := result.(type) {
 	case model.AnalysisResult:
 		if asMarkdown {
-			fmt.Println(output.AnalysisMarkdown(typed))
+			rendered, _ := markdown.Render(output.AnalysisMarkdown(typed), false)
+			fmt.Print(rendered)
 			return nil
 		}
-		fmt.Println(output.AnalysisPretty(typed))
+		fmt.Println(output.AnalysisPretty(typed, app.Styles))
 	case model.ScanResult:
 		if asMarkdown {
 			rendered, err := output.JSON(typed)
@@ -160,7 +175,7 @@ func printAnalysis(result any, asJSON, asMarkdown bool) error {
 			fmt.Println("```")
 			return nil
 		}
-		fmt.Println(output.ScanPretty(typed))
+		fmt.Println(output.ScanPretty(typed, app.Styles))
 	default:
 		fmt.Printf("%+v\n", result)
 	}
@@ -174,7 +189,9 @@ func newCompareCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "compare <owner/repo> <owner/repo> [more repos...]",
 		Short: "Compare repositories side by side",
-		Args:  cobra.MinimumNArgs(2),
+		Long: "Analyze two or more repositories and render their scores and " +
+			"policy outcomes in a side-by-side comparison table.",
+		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := app.Service.Compare(cmd.Context(), args, mode, profile, refresh)
 			if err != nil {
@@ -188,10 +205,13 @@ func newCompareCmd(app *App) *cobra.Command {
 				fmt.Println(rendered)
 				return nil
 			}
-			fmt.Println(output.ComparePretty(result))
+			fmt.Println(output.ComparePretty(result, app.Styles))
 			return nil
 		},
 	}
+	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
+	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
+	kitcli.SetTopLevelVerb(cmd)
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
 	cmd.Flags().StringVar(&profile, "policy", app.Config.DefaultPolicy, "policy profile")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "bypass cache")

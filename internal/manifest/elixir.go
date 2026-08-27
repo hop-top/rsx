@@ -26,10 +26,8 @@ func (s *elixirScanner) Detect(dir string) ([]string, error) {
 	return nil, nil
 }
 
-var (
-	// Matches: "phoenix": {:hex, :phoenix, "1.7.10", ...}
-	mixLockRegex = regexp.MustCompile(`"([^"]+)":\s*{:[^,]+,\s*:[^,]+,\s*"([^"]+)"`)
-)
+// Matches: "phoenix": {:hex, :phoenix, "1.7.10", ...}
+var mixLockRegex = regexp.MustCompile(`"([^"]+)":\s*{:[^,]+,\s*:[^,]+,\s*"([^"]+)"`)
 
 func (s *elixirScanner) Parse(path string) ([]model.DependencyRef, error) {
 	file, err := os.Open(path)
