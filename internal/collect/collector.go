@@ -96,11 +96,8 @@ func (c *Collector) Collect(ctx context.Context, target util.RepoTarget) (model.
 	result.Maintenance.Archived = result.Repo.Archived
 	result.Maintenance.StaleIssues = countStaleIssues(issues, 90*24*time.Hour)
 	result.Maintenance.StalePRs = countStalePRs(prs, 90*24*time.Hour)
-	result.Maintenance.BranchProtection = "unknown"
 
-	result.Security.Checks = []model.SecurityCheck{
-		{Name: "repository_visibility", Score: 10, Status: "ok"},
-	}
+	result.Security.Checks = []model.SecurityCheck{repositoryVisibilityCheck(result.Repo)}
 
 	appendPortableEvidence(&result, target.Provider)
 
@@ -237,6 +234,27 @@ func countStalePRs(prs []repohost.PullRequest, age time.Duration) int {
 		}
 	}
 	return n
+}
+
+// repositoryVisibilityCheck scores the fetched visibility state
+// instead of asserting a constant: an archived repository receives no
+// security maintenance, and a private one gets no external scrutiny.
+func repositoryVisibilityCheck(repo model.RepoRef) model.SecurityCheck {
+	check := model.SecurityCheck{Name: "repository_visibility"}
+	switch {
+	case repo.Archived:
+		check.Score = 2
+		check.Status = "archived"
+		check.Details = []string{"repository is archived; no active security maintenance"}
+	case repo.Private:
+		check.Score = 6
+		check.Status = "private"
+		check.Details = []string{"repository is private; limited external scrutiny"}
+	default:
+		check.Score = 10
+		check.Status = "ok"
+	}
+	return check
 }
 
 // appendPortableEvidence records provenance for every populated

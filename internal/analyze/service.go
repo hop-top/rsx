@@ -100,8 +100,11 @@ func (s *Service) Analyze(ctx context.Context, input, mode, profile string, refr
 		}
 	}
 
+	// Recommendation and FAQs come from deterministic templates; the
+	// LLM client is never invoked on this path, so the output must not
+	// be labeled AI-generated. AIEnabled stays false until a model
+	// call actually produces the summary.
 	if s.cfg.AI.Enabled {
-		result.Summary.AIEnabled = true
 		result.Summary.Recommendation = buildRecommendation(result)
 		if s.cfg.AI.FAQ {
 			result.Summary.FAQs = []string{

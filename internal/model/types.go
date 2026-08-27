@@ -9,7 +9,6 @@ type RepoRef struct {
 	Description string   `json:"description,omitempty" table:"Description,priority=2"`
 	Homepage    string   `json:"homepage,omitempty"`
 	Topics      []string `json:"topics,omitempty"`
-	Languages   []string `json:"languages,omitempty"`
 	Private     bool     `json:"private,omitempty"`
 	Archived    bool     `json:"archived,omitempty"`
 	Disabled    bool     `json:"disabled,omitempty"`
@@ -38,7 +37,6 @@ type PolicyResult struct {
 	Passed     bool     `json:"passed" table:"Passed,priority=9"`
 	ExitCode   int      `json:"exit_code"`
 	Vetoes     []string `json:"vetoes,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"`
 	Thresholds []string `json:"thresholds,omitempty"`
 }
 
@@ -65,37 +63,29 @@ type ActivitySignals struct {
 }
 
 type MaintenanceSignals struct {
-	BusFactorProxy           int     `json:"bus_factor_proxy" table:"BusFactor,priority=5"`
-	ContributorConcentration float64 `json:"contributor_concentration"`
-	ActiveMaintainers        int     `json:"active_maintainers" table:"Maintainers,priority=5"`
-	StaleIssues              int     `json:"stale_issues"`
-	StalePRs                 int     `json:"stale_prs"`
-	Archived                 bool    `json:"archived"`
-	Disabled                 bool    `json:"disabled"`
-	BranchProtection         string  `json:"branch_protection,omitempty"`
-	HasChangelog             bool    `json:"has_changelog"`
-	HasRoadmap               bool    `json:"has_roadmap"`
-	HasMaintainerDocs        bool    `json:"has_maintainer_docs"`
+	BusFactorProxy    int  `json:"bus_factor_proxy" table:"BusFactor,priority=5"`
+	ActiveMaintainers int  `json:"active_maintainers" table:"Maintainers,priority=5"`
+	StaleIssues       int  `json:"stale_issues"`
+	StalePRs          int  `json:"stale_prs"`
+	Archived          bool `json:"archived"`
+	Disabled          bool `json:"disabled"`
+	HasChangelog      bool `json:"has_changelog"`
+	HasRoadmap        bool `json:"has_roadmap"`
+	HasMaintainerDocs bool `json:"has_maintainer_docs"`
 }
 
 type AdoptionSignals struct {
-	DependentsCount     int      `json:"dependents_count" table:"Dependents,priority=4"`
-	PackageDownloads30d int      `json:"package_downloads_30d" table:"Downloads,priority=5"`
-	DocsHealthy         bool     `json:"docs_healthy" table:"Docs,priority=3"`
-	NotableUsageHints   []string `json:"notable_usage_hints,omitempty"`
+	DependentsCount int  `json:"dependents_count" table:"Dependents,priority=4"`
+	DocsHealthy     bool `json:"docs_healthy" table:"Docs,priority=3"`
 }
 
 type CommunitySignals struct {
 	Contributors      int      `json:"contributors" table:"Contributors,priority=5"`
-	DiscussionLinks   []string `json:"discussion_links,omitempty"`
 	SupportLinks      []string `json:"support_links,omitempty"`
 	HasCodeOfConduct  bool     `json:"has_code_of_conduct" table:"CoC,priority=3"`
 	HasSecurityPolicy bool     `json:"has_security_policy" table:"SecPolicy,priority=4"`
-	Sponsors          []string `json:"sponsors,omitempty"`
 	DiscordURL        string   `json:"discord_url,omitempty"`
 	RedditURL         string   `json:"reddit_url,omitempty"`
-	ForumURLs         []string `json:"forum_urls,omitempty"`
-	ChatURLs          []string `json:"chat_urls,omitempty"`
 }
 
 type SecurityCheck struct {
@@ -109,8 +99,6 @@ type SecuritySignals struct {
 	Checks                  []SecurityCheck `json:"checks,omitempty"`
 	CriticalVulnerabilities int             `json:"critical_vulnerabilities" table:"CritVuls,priority=9"`
 	HighVulnerabilities     int             `json:"high_vulnerabilities" table:"HighVuls,priority=8"`
-	BranchProtection        string          `json:"branch_protection,omitempty" table:"BranchProt,priority=5"`
-	TokenPermissionFindings []string        `json:"token_permission_findings,omitempty"`
 	HasSAST                 bool            `json:"has_sast" table:"SAST,priority=5"`
 	HasFuzzing              bool            `json:"has_fuzzing" table:"Fuzz,priority=4"`
 	HasSignedReleases       bool            `json:"has_signed_releases" table:"Signed,priority=4"`

@@ -100,8 +100,7 @@ func Build(result *model.AnalysisResult) {
 		maintenanceScore += 1
 	}
 
-	adoptionScore := scaleFloat(float64(result.Adoption.DependentsCount), 5_000, 0, 4) +
-		scaleFloat(float64(result.Adoption.PackageDownloads30d), 500_000, 0, 4)
+	adoptionScore := scaleFloat(float64(result.Adoption.DependentsCount), 5_000, 0, 4)
 	if result.Adoption.DocsHealthy {
 		adoptionScore += 1
 	}
@@ -161,8 +160,7 @@ func Build(result *model.AnalysisResult) {
 		"stale_prs":          float64(result.Maintenance.StalePRs),
 	})
 	set("adoption", "Adoption", adoptionScore, "External usage and registry reach", map[string]float64{
-		"dependents":    float64(result.Adoption.DependentsCount),
-		"downloads_30d": float64(result.Adoption.PackageDownloads30d),
+		"dependents": float64(result.Adoption.DependentsCount),
 	})
 	set("security", "Security", securityScore, "Security posture and vulnerability evidence", map[string]float64{
 		"critical_vulns": float64(result.Security.CriticalVulnerabilities),

@@ -51,6 +51,30 @@ func TestAnalyzeRoutesGitLabThroughHostDriver(t *testing.T) {
 	}
 }
 
+// TestAnalyzeTemplateSummaryNotLabeledAI pins the labeling honesty:
+// recommendation and FAQs come from deterministic templates and the
+// LLM client is never invoked, so the summary must not claim
+// ai_enabled even when the AI config flag is on.
+func TestAnalyzeTemplateSummaryNotLabeledAI(t *testing.T) {
+	svc := mockGitLabService(t)
+	svc.cfg.AI.Enabled = true
+	svc.cfg.AI.FAQ = true
+
+	result, err := svc.Analyze(context.Background(), "gitlab.com/kit-test/fixture", "quick", "balanced", false)
+	if err != nil {
+		t.Fatalf("Analyze failed: %v", err)
+	}
+	if result.Summary.AIEnabled {
+		t.Fatal("template-generated summary must not be labeled AI-generated")
+	}
+	if result.Summary.Recommendation == "" {
+		t.Fatal("expected deterministic recommendation with AI config enabled")
+	}
+	if len(result.Summary.FAQs) == 0 {
+		t.Fatal("expected template FAQs with AI config enabled")
+	}
+}
+
 func TestAnalyzeGitLabAuthErrorAborts(t *testing.T) {
 	svc := mockGitLabService(t)
 	glmock.SetError("ListIssues", &collect.AuthError{Provider: "gitlab", StatusCode: 401, URL: "https://gitlab.com/api"})

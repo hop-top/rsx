@@ -70,9 +70,6 @@ func TestCollectPortableSignalsPerDriver(t *testing.T) {
 			if result.Activity.OpenIssues != 1 {
 				t.Fatalf("expected 1 open issue from baseline, got %d", result.Activity.OpenIssues)
 			}
-			if result.Maintenance.BranchProtection != "unknown" {
-				t.Fatalf("expected unknown branch protection, got %q", result.Maintenance.BranchProtection)
-			}
 			// Signals outside the unified SPI must degrade to zero
 			// values without an enricher — never fabricated.
 			if result.Activity.Stars != 0 || result.Community.Contributors != 0 {
@@ -84,6 +81,9 @@ func TestCollectPortableSignalsPerDriver(t *testing.T) {
 			}
 			if len(result.Security.Checks) != 1 || result.Security.Checks[0].Name != "repository_visibility" {
 				t.Fatalf("expected only the portable visibility check, got %+v", result.Security.Checks)
+			}
+			if result.Security.Checks[0].Status != "ok" || result.Security.Checks[0].Score != 10 {
+				t.Fatalf("public active repo must score full visibility, got %+v", result.Security.Checks[0])
 			}
 		})
 	}
@@ -194,6 +194,78 @@ func TestCollectEvidenceProvenance(t *testing.T) {
 	}
 	if !maintainer.Proxy || maintainer.Confidence >= 0.8 {
 		t.Fatalf("maintainer-activity stand-in must be proxy-marked at lowered confidence, got %+v", maintainer)
+	}
+}
+
+// TestCollectOmitsDeadFields pins the cull of fields no collector
+// ever wrote: the constant branch_protection "unknown", the
+// never-measured contributor concentration, and the always-zero (yet
+// scored) package downloads must stay out of the serialized result.
+func TestCollectOmitsDeadFields(t *testing.T) {
+	t.Cleanup(ghmock.Reset)
+	c := collect.New(openMock(t, "github-mock"), nil)
+
+	result, err := c.Collect(context.Background(), baselineTarget("github", "github.com"))
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+
+	resultJSON, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	for _, key := range []string{"branch_protection", "contributor_concentration", "package_downloads_30d"} {
+		if bytes.Contains(resultJSON, []byte(key)) {
+			t.Fatalf("dead field %q resurfaced in result JSON", key)
+		}
+	}
+}
+
+// TestRepositoryVisibilityReflectsFetchedState pins the visibility
+// check to the observed private/archived flags instead of the old
+// hardcoded 10/ok constant.
+func TestRepositoryVisibilityReflectsFetchedState(t *testing.T) {
+	cases := []struct {
+		name       string
+		repo       repohost.Repo
+		wantStatus string
+		wantFull   bool
+	}{
+		{
+			name:       "archived",
+			repo:       repohost.Repo{Owner: "kit-test", Name: "fixture", Raw: map[string]any{"archived": true}},
+			wantStatus: "archived",
+		},
+		{
+			name:       "private",
+			repo:       repohost.Repo{Owner: "kit-test", Name: "fixture", Private: true, Raw: map[string]any{}},
+			wantStatus: "private",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(ghmock.Reset)
+			ghmock.SetRepo("kit-test/fixture", tc.repo)
+			c := collect.New(openMock(t, "github-mock"), nil)
+
+			result, err := c.Collect(context.Background(), baselineTarget("github", "github.com"))
+			if err != nil {
+				t.Fatalf("Collect: %v", err)
+			}
+			if len(result.Security.Checks) != 1 {
+				t.Fatalf("expected one visibility check, got %+v", result.Security.Checks)
+			}
+			check := result.Security.Checks[0]
+			if check.Status != tc.wantStatus {
+				t.Fatalf("expected status %q, got %+v", tc.wantStatus, check)
+			}
+			if check.Score >= 10 {
+				t.Fatalf("%s repo must not score full visibility, got %+v", tc.name, check)
+			}
+			if len(check.Details) == 0 {
+				t.Fatalf("degraded visibility must explain itself, got %+v", check)
+			}
+		})
 	}
 }
 
