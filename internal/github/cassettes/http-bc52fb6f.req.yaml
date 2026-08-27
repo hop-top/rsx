@@ -1,0 +1,7 @@
+xrr: "1"
+adapter: http
+fingerprint: bc52fb6f
+recorded_at: "2026-08-27T03:35:11Z"
+payload:
+    method: GET
+    url: https://api.github.com/repos/spf13/cobra/releases?per_page=20

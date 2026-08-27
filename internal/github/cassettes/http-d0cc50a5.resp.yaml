@@ -1,0 +1,10 @@
+xrr: "1"
+adapter: http
+fingerprint: d0cc50a5
+recorded_at: "2026-08-27T03:35:13Z"
+payload:
+    status: 200
+    headers:
+        Content-Type: application/json; charset=utf-8
+        X-Ratelimit-Remaining: "7"
+    body: '[{"name":"labeler.yml","path":".github/workflows/labeler.yml","sha":"cc5c5400f9a32e879fbb3a7b13244396bb38fca1","size":387,"url":"https://api.github.com/repos/spf13/cobra/contents/.github/workflows/labeler.yml?ref=main","html_url":"https://github.com/spf13/cobra/blob/main/.github/workflows/labeler.yml","git_url":"https://api.github.com/repos/spf13/cobra/git/blobs/cc5c5400f9a32e879fbb3a7b13244396bb38fca1","download_url":"https://raw.githubusercontent.com/spf13/cobra/main/.github/workflows/labeler.yml","type":"file","_links":{"self":"https://api.github.com/repos/spf13/cobra/contents/.github/workflows/labeler.yml?ref=main","git":"https://api.github.com/repos/spf13/cobra/git/blobs/cc5c5400f9a32e879fbb3a7b13244396bb38fca1","html":"https://github.com/spf13/cobra/blob/main/.github/workflows/labeler.yml"}},{"name":"test.yml","path":".github/workflows/test.yml","sha":"68b1ab0f4a63ff08128db31c8c49b2cda94fff41","size":2912,"url":"https://api.github.com/repos/spf13/cobra/contents/.github/workflows/test.yml?ref=main","html_url":"https://github.com/spf13/cobra/blob/main/.github/workflows/test.yml","git_url":"https://api.github.com/repos/spf13/cobra/git/blobs/68b1ab0f4a63ff08128db31c8c49b2cda94fff41","download_url":"https://raw.githubusercontent.com/spf13/cobra/main/.github/workflows/test.yml","type":"file","_links":{"self":"https://api.github.com/repos/spf13/cobra/contents/.github/workflows/test.yml?ref=main","git":"https://api.github.com/repos/spf13/cobra/git/blobs/68b1ab0f4a63ff08128db31c8c49b2cda94fff41","html":"https://github.com/spf13/cobra/blob/main/.github/workflows/test.yml"}}]'
