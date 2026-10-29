@@ -1,0 +1,6 @@
+# Release configuration + changelog: release team only. Pairs with the
+# production-branch-guardrail ruleset (0 required approvals + code-owner
+# review) so release PRs merge only after explicit release-team approval.
+release-please-config.json     @hop-top/release
+.release-please-manifest.json  @hop-top/release
+CHANGELOG.md                   @hop-top/release

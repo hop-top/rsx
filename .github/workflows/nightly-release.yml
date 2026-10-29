@@ -1,0 +1,50 @@
+name: Nightly Release
+
+# Squash-merges the standing release-please PR when its CI is green. Times
+# the merge only: CODEOWNERS still requires release-team approval, so this
+# never bypasses review. Kill-switch: repo variable NIGHTLY_RELEASE=false.
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge-release:
+    runs-on: ubuntu-latest
+    if: ${{ vars.NIGHTLY_RELEASE != 'false' }}
+    steps:
+      - name: Auto-merge release PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          PRS=$(gh pr list \
+            --base main \
+            --author "app/hop-top-release-bot" \
+            --state open \
+            --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("release-please--branches--")) | .number')
+
+          if [ -z "$PRS" ]; then
+            echo "No release-please PR found"
+            exit 0
+          fi
+
+          for PR_NUMBER in $PRS; do
+            echo "::group::PR #$PR_NUMBER"
+            CHECKS=$(gh pr checks "$PR_NUMBER" 2>&1 || true)
+            if echo "$CHECKS" | grep -qE "fail|pending"; then
+              echo "CI not green: skipping #$PR_NUMBER"
+              echo "$CHECKS"
+            else
+              gh pr merge "$PR_NUMBER" --squash --auto
+            fi
+            echo "::endgroup::"
+          done

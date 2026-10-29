@@ -1,0 +1,83 @@
+name: Release Promotion Gate
+
+# Guards release state a PR can change:
+# - .github/.release-please-manifest.json is written by release PRs only
+#   (release-please-- branch opened by the release bot).
+# - A PR that changes .github/release-please-config.json may change only the
+#   package's prerelease-type, one step up the ladder alpha -> beta -> rc,
+#   never backwards, and nothing else in the file.
+# Verdict rests on the base commit's config. No `paths:` filter, so
+# `validate-promotion` can be a required check.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate-promotion:
+    name: validate-promotion
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate promotion
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          CONFIG=.github/release-please-config.json
+          MANIFEST=.github/.release-please-manifest.json
+          RELEASE_BOT='hop-top-release-bot[bot]'
+          W=$(mktemp -d)
+          trap 'rm -rf "$W"' EXIT
+
+          if git show "$BASE_SHA:$MANIFEST" > "$W/manifest.json" 2>/dev/null; then
+            if ! cmp -s "$W/manifest.json" "$MANIFEST" \
+                && ! [[ "$HEAD_REF" == release-please--* && "$PR_AUTHOR" == "$RELEASE_BOT" ]]; then
+              echo "::error file=$MANIFEST::the manifest is written by release PRs only; drop the change"
+              exit 1
+            fi
+          fi
+
+          if ! git show "$BASE_SHA:$CONFIG" > "$W/base.json" 2>/dev/null; then
+            echo "no $CONFIG on the base: initial setup"
+            exit 0
+          fi
+          if cmp -s "$W/base.json" "$CONFIG"; then
+            echo "config unchanged"
+            exit 0
+          fi
+
+          # Everything but prerelease-type must match the base.
+          strip() { jq -cS '.packages |= map_values(del(."prerelease-type"))' "$1"; }
+          if [ "$(strip "$W/base.json")" != "$(strip "$CONFIG")" ]; then
+            echo "::error file=$CONFIG::a promotion changes only prerelease-type; split other changes out"
+            exit 1
+          fi
+
+          rank() { case "${1%%.*}" in alpha) echo 1 ;; beta) echo 2 ;; rc) echo 3 ;; *) echo 0 ;; esac; }
+          fail=0
+          for p in $(jq -r '.packages | keys[]' "$CONFIG"); do
+            old=$(jq -r --arg p "$p" '.packages[$p]["prerelease-type"] // ""' "$W/base.json")
+            new=$(jq -r --arg p "$p" '.packages[$p]["prerelease-type"] // ""' "$CONFIG")
+            [ "$old" = "$new" ] && continue
+            ro=$(rank "$old"); rn=$(rank "$new")
+            if [ "$ro" -eq 0 ] || [ "$rn" -eq 0 ] || [ "$rn" -ne $((ro + 1)) ] || [ "${new#*.}" != "0" ]; then
+              echo "::error file=$CONFIG::$p: prerelease-type $old -> $new is not one step up the ladder (alpha.0 -> beta.0 -> rc.0)"
+              fail=1
+            else
+              echo "ok: $p: $old -> $new"
+            fi
+          done
+          exit "$fail"
