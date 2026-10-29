@@ -1,14 +1,5 @@
 # rsx
 
-> [!WARNING]
-> **🚧 Do Not Use — History Will Be Rewritten 🚧**
->
-> This repo is undergoing major restructuring as we selectively
-> open-source internal tools built at
-> [Idea Crafters LLC](https://ideacrafters.com). Git history **will be
-> force-pushed and rewritten** multiple times. Do not fork, clone, or
-> depend on this repo in any capacity until we tag a stable release.
-
 `rsx` is a Go CLI for Repo Signal Extraction: it scores GitHub repositories for
 maintenance, activity, security, license clarity, and policy fit before you
 adopt a dependency.
