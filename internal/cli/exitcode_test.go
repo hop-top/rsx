@@ -43,7 +43,7 @@ func buildRSX(t *testing.T) string {
 // built binary. Structured error envelopes carry exit_code in their
 // JSON rendering; the process exit must agree with it. Errors without
 // an envelope (cobra parse errors such as unknown flags or commands)
-// stay at the generic 1 — kit's own default for unstructured failures.
+// exit 2, kit's usage-error code.
 func TestBinaryExitCodes(t *testing.T) {
 	bin := buildRSX(t)
 
@@ -53,8 +53,8 @@ func TestBinaryExitCodes(t *testing.T) {
 		want int
 	}{
 		{"success exits 0", []string{"status"}, 0},
-		{"unknown flag exits 1", []string{"--definitely-bogus-flag"}, 1},
-		{"unknown command exits 1", []string{"frobnicate-nonsense"}, 1},
+		{"unknown flag exits 2", []string{"--definitely-bogus-flag"}, 2},
+		{"unknown command exits 2", []string{"frobnicate-nonsense"}, 2},
 		{
 			// --policy without a wired loader yields a USAGE envelope
 			// (exit_code 2 in --format json); the process must exit 2,
