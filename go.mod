@@ -12,7 +12,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	golang.org/x/mod v0.42.0
 	gopkg.in/yaml.v3 v3.0.1
-	hop.top/kit v0.5.0-beta.2
+	hop.top/kit v0.5.0-beta.6
 	hop.top/xrr v0.1.0-alpha.5
 )
 
