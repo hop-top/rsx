@@ -9,6 +9,7 @@ import (
 
 	kitcli "hop.top/kit/go/console/cli"
 	kitcliconfig "hop.top/kit/go/console/cli/config"
+	"hop.top/kit/go/console/output"
 	"hop.top/kit/go/storage/secret"
 	"hop.top/rsx/internal/config"
 )
@@ -95,6 +96,10 @@ func newConfigInitCmd(app *App) *cobra.Command {
 					huh.NewConfirm().Title("Enable AI post-processing").Value(&cfg.AI.Enabled),
 				),
 			)
+			if kitcli.ActiveFormat(cmd, app.Viper) != output.Table {
+				// keep stdout a single document: draw the form on stderr
+				form = form.WithOutput(cmd.ErrOrStderr())
+			}
 			if err := form.Run(); err != nil {
 				return err
 			}
@@ -107,8 +112,9 @@ func newConfigInitCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("saved config to %s\n", path)
-			return nil
+			return app.emit(cmd, configSaved{Path: path}, func() string {
+				return fmt.Sprintf("saved config to %s", path)
+			})
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectWriteLocal)
@@ -142,8 +148,13 @@ func newConfigSetCmd(app *App) *cobra.Command {
 					return err
 				}
 			}
-			fmt.Printf("Configured %s = %s\n", key, value)
-			return nil
+			shown := value
+			if isSecretKey(key) {
+				shown = mask(value)
+			}
+			return app.emit(cmd, configChange{Key: key, Value: shown}, func() string {
+				return fmt.Sprintf("Configured %s = %s", key, shown)
+			})
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectWriteLocal)
@@ -173,17 +184,47 @@ func newConfigShowCmd(app *App) *cobra.Command {
 				openAIKey = string(s.Value)
 			}
 
-			fmt.Printf("GitHub Token: %s\n", mask(ghToken))
-			fmt.Printf("OpenAI Key:   %s\n", mask(openAIKey))
-			fmt.Printf("Default Mode: %s\n", cfg.DefaultMode)
-			fmt.Printf("Default Policy: %s\n", cfg.DefaultPolicy)
-			fmt.Printf("AI Enabled:   %v\n", cfg.AI.Enabled)
-			return nil
+			doc := configView{
+				GitHubToken:   mask(ghToken),
+				OpenAIKey:     mask(openAIKey),
+				DefaultMode:   cfg.DefaultMode,
+				DefaultPolicy: cfg.DefaultPolicy,
+				AIEnabled:     cfg.AI.Enabled,
+			}
+			return app.emit(cmd, doc, func() string {
+				return fmt.Sprintf("GitHub Token: %s\nOpenAI Key:   %s\nDefault Mode: %s\nDefault Policy: %s\nAI Enabled:   %v",
+					doc.GitHubToken, doc.OpenAIKey, doc.DefaultMode, doc.DefaultPolicy, doc.AIEnabled)
+			})
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
 	kitcli.SetIdempotency(cmd, kitcli.IdempotencyYes)
 	return cmd
+}
+
+type configSaved struct {
+	Path string `json:"path"`
+}
+
+type configChange struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+type configView struct {
+	GitHubToken   string `json:"github_token"`
+	OpenAIKey     string `json:"openai_key"`
+	DefaultMode   string `json:"default_mode"`
+	DefaultPolicy string `json:"default_policy"`
+	AIEnabled     bool   `json:"ai_enabled"`
+}
+
+func isSecretKey(key string) bool {
+	switch key {
+	case "github_token", "GITHUB_TOKEN", "openai_key", "OPENAI_API_KEY":
+		return true
+	}
+	return false
 }
 
 func mask(s string) string {

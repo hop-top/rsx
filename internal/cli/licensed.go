@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	kitcli "hop.top/kit/go/console/cli"
@@ -18,6 +20,15 @@ func newLicensedCmd(app *App) *cobra.Command {
 	)
 
 	return cmd
+}
+
+// cacheResult is the structured form of `rsx licensed cache`.
+type cacheResult struct {
+	Path         string `json:"path"`
+	Mode         string `json:"mode"`
+	Policy       string `json:"policy"`
+	Dependencies int    `json:"dependencies"`
+	Manifests    int    `json:"manifests"`
 }
 
 func newCacheCmd(app *App) *cobra.Command {
@@ -42,7 +53,10 @@ func newCacheCmd(app *App) *cobra.Command {
 				return err
 			}
 			app.Logger.Info("successfully cached dependencies", "count", len(result.Analyses), "manifests", len(result.Manifests))
-			return nil
+			doc := cacheResult{Path: path, Mode: mode, Policy: profile, Dependencies: len(result.Analyses), Manifests: len(result.Manifests)}
+			return app.emit(cmd, doc, func() string {
+				return fmt.Sprintf("cached %d dependencies from %d manifests", doc.Dependencies, doc.Manifests)
+			})
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectWriteLocal)

@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 
 	kitcli "hop.top/kit/go/console/cli"
@@ -29,16 +27,8 @@ func newAuditCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				rendered, err := output.JSON(result)
-				if err != nil {
-					return err
-				}
-				fmt.Println(rendered)
-				return nil
-			}
-			fmt.Println(output.ScanPretty(result, app.Styles))
-			return nil
+			useJSONFlag(cmd, asJSON)
+			return app.emit(cmd, result, func() string { return output.ScanPretty(result, app.Styles) })
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)

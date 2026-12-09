@@ -62,22 +62,15 @@ func newExplainCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Println(output.AnalysisPretty(result, app.Styles))
-			fmt.Print(explainScoreDrivers(result))
-			fmt.Print(explainEvidence(result))
-			if len(result.Policy.Vetoes) == 0 && len(result.Policy.Thresholds) == 0 {
-				fmt.Println("\nPrimary explanation")
-				fmt.Printf("  - %s\n", result.Summary.Deterministic)
-				return nil
+			doc := explainDoc{
+				Analysis:    result,
+				Vetoes:      nonNil(result.Policy.Vetoes),
+				Thresholds:  nonNil(result.Policy.Thresholds),
+				Explanation: result.Summary.Deterministic,
 			}
-			fmt.Println("\nPrimary explanation")
-			for _, veto := range result.Policy.Vetoes {
-				fmt.Printf("  - veto: %s\n", veto)
-			}
-			for _, threshold := range result.Policy.Thresholds {
-				fmt.Printf("  - threshold: %s\n", threshold)
-			}
-			return nil
+			return app.emit(cmd, doc, func() string {
+				return explainHuman(app, result)
+			})
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)
@@ -86,6 +79,41 @@ func newExplainCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&mode, "mode", app.Config.DefaultMode, "analysis mode")
 	cmd.Flags().StringVarP(&profile, "policy-profile", "P", app.Config.DefaultPolicy, "policy profile")
 	return cmd
+}
+
+// explainDoc is the structured form of `rsx explain`.
+type explainDoc struct {
+	Analysis    model.AnalysisResult `json:"analysis"`
+	Vetoes      []string             `json:"vetoes"`
+	Thresholds  []string             `json:"thresholds"`
+	Explanation string               `json:"explanation"`
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func explainHuman(app *App, result model.AnalysisResult) string {
+	var b strings.Builder
+	b.WriteString(output.AnalysisPretty(result, app.Styles))
+	b.WriteString("\n")
+	b.WriteString(explainScoreDrivers(result))
+	b.WriteString(explainEvidence(result))
+	b.WriteString("\nPrimary explanation\n")
+	if len(result.Policy.Vetoes) == 0 && len(result.Policy.Thresholds) == 0 {
+		fmt.Fprintf(&b, "  - %s", result.Summary.Deterministic)
+		return b.String()
+	}
+	for _, veto := range result.Policy.Vetoes {
+		fmt.Fprintf(&b, "  - veto: %s\n", veto)
+	}
+	for _, threshold := range result.Policy.Thresholds {
+		fmt.Fprintf(&b, "  - threshold: %s\n", threshold)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // explainScoreDrivers renders each category's weighted contribution
@@ -165,7 +193,7 @@ func runAnalyze(cmd *cobra.Command, app *App, args []string, flags analyzeFlagVa
 		if err != nil {
 			return err
 		}
-		if err := printAnalysis(app, result, flags.asJSON, flags.asMarkdown); err != nil {
+		if err := printAnalysis(cmd, app, result, flags.asJSON, flags.asMarkdown); err != nil {
 			return err
 		}
 		if !result.Policy.Passed {
@@ -178,21 +206,20 @@ func runAnalyze(cmd *cobra.Command, app *App, args []string, flags analyzeFlagVa
 	if err != nil {
 		return err
 	}
-	if flags.asJSON {
-		rendered, err := output.JSON(results)
-		if err != nil {
-			return err
-		}
-		fmt.Println(rendered)
-	} else {
-		fmt.Println(output.MultiAnalysisPretty(results, app.Styles))
+	useJSONFlag(cmd, flags.asJSON)
+	if err := app.emit(cmd, results, func() string {
+		var b strings.Builder
+		b.WriteString(output.MultiAnalysisPretty(results, app.Styles))
 		if flags.details {
 			sort.SliceStable(results, func(i, j int) bool { return argsIndex(results[i], args) < argsIndex(results[j], args) })
 			for _, result := range results {
-				fmt.Println()
-				fmt.Println(output.AnalysisPretty(result, app.Styles))
+				b.WriteString("\n\n")
+				b.WriteString(output.AnalysisPretty(result, app.Styles))
 			}
 		}
+		return b.String()
+	}); err != nil {
+		return err
 	}
 	for _, result := range results {
 		if !result.Policy.Passed {
@@ -212,39 +239,34 @@ func argsIndex(result model.AnalysisResult, inputs []string) int {
 	return len(inputs)
 }
 
-func printAnalysis(app *App, result any, asJSON, asMarkdown bool) error {
-	if asJSON {
-		rendered, err := output.JSON(result)
-		if err != nil {
-			return err
-		}
-		fmt.Println(rendered)
-		return nil
-	}
-	switch typed := result.(type) {
-	case model.AnalysisResult:
-		if asMarkdown {
+func printAnalysis(cmd *cobra.Command, app *App, result any, asJSON, asMarkdown bool) error {
+	useJSONFlag(cmd, asJSON)
+	if asMarkdown && kitcli.ActiveFormat(cmd, app.Viper) == "table" {
+		switch typed := result.(type) {
+		case model.AnalysisResult:
 			rendered, _ := markdown.Render(output.AnalysisMarkdown(typed), false)
-			fmt.Print(rendered)
+			fmt.Fprint(cmd.OutOrStdout(), rendered)
 			return nil
-		}
-		fmt.Println(output.AnalysisPretty(typed, app.Styles))
-	case model.ScanResult:
-		if asMarkdown {
+		case model.ScanResult:
 			rendered, err := output.JSON(typed)
 			if err != nil {
 				return err
 			}
-			fmt.Println("```json")
-			fmt.Println(rendered)
-			fmt.Println("```")
+			fmt.Fprintln(cmd.OutOrStdout(), "```json")
+			fmt.Fprintln(cmd.OutOrStdout(), rendered)
+			fmt.Fprintln(cmd.OutOrStdout(), "```")
 			return nil
 		}
-		fmt.Println(output.ScanPretty(typed, app.Styles))
-	default:
-		fmt.Printf("%+v\n", result)
 	}
-	return nil
+	return app.emit(cmd, result, func() string {
+		switch typed := result.(type) {
+		case model.AnalysisResult:
+			return output.AnalysisPretty(typed, app.Styles)
+		case model.ScanResult:
+			return output.ScanPretty(typed, app.Styles)
+		}
+		return fmt.Sprintf("%+v", result)
+	})
 }
 
 func newCompareCmd(app *App) *cobra.Command {
@@ -262,16 +284,8 @@ func newCompareCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				rendered, err := output.JSON(result)
-				if err != nil {
-					return err
-				}
-				fmt.Println(rendered)
-				return nil
-			}
-			fmt.Println(output.ComparePretty(result, app.Styles))
-			return nil
+			useJSONFlag(cmd, asJSON)
+			return app.emit(cmd, result, func() string { return output.ComparePretty(result, app.Styles) })
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)

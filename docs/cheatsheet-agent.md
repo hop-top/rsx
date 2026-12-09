@@ -27,7 +27,7 @@ Block on risky results. Use `compare` when choosing between candidates.
 rsx analyze <owner/repo>
 rsx analyze <github-url>
 rsx analyze <owner/repo> --mode deep        # deeper signal collection
-rsx analyze <owner/repo> --json             # machine-readable
+rsx analyze <owner/repo> --format json      # machine-readable (or yaml)
 rsx analyze <owner/repo> --markdown         # markdown report
 rsx analyze <owner/repo> --refresh          # bypass cache
 
@@ -37,7 +37,7 @@ rsx analyze <owner/repo1> <owner/repo2> --details   # full per-repo report
 
 # Audit local manifest(s)
 rsx audit [path]                            # reads package.json, go.mod, etc.
-rsx audit [path] --json
+rsx audit [path] --format json
 
 # Compare candidates side by side
 rsx compare <owner/repo1> <owner/repo2>
@@ -87,7 +87,7 @@ Vetoes and multipliers applied after evidence collection.
 
 ---
 
-## Output Fields (`--json`)
+## Output Fields (`--format json`)
 
 `AnalysisResult`: `repo`, `scores`, `policy`, `activity`, `maintenance`,
 `adoption`, `community`, `security`, `license`, `evidence`, `summary`
