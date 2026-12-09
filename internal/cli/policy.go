@@ -34,7 +34,7 @@ func newPolicyCmd(app *App) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := emitPolicyResult(app, result, asJSON); err != nil {
+				if err := emitPolicyResult(cmd, app, result, asJSON); err != nil {
 					return err
 				}
 				if len(result.PolicyFailures) > 0 {
@@ -46,7 +46,7 @@ func newPolicyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := emitPolicyResult(app, result, asJSON); err != nil {
+			if err := emitPolicyResult(cmd, app, result, asJSON); err != nil {
 				return err
 			}
 			if !result.Policy.Passed {
@@ -65,27 +65,15 @@ func newPolicyCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-func emitPolicyResult(app *App, result any, asJSON bool) error {
-	if asJSON {
-		rendered, err := output.JSON(result)
-		if err != nil {
-			return err
+func emitPolicyResult(cmd *cobra.Command, app *App, result any, asJSON bool) error {
+	useJSONFlag(cmd, asJSON)
+	return app.emit(cmd, result, func() string {
+		switch typed := result.(type) {
+		case model.AnalysisResult:
+			return output.AnalysisPretty(typed, app.Styles)
+		case model.ScanResult:
+			return output.ScanPretty(typed, app.Styles)
 		}
-		fmt.Println(rendered)
-		return nil
-	}
-	switch typed := result.(type) {
-	case model.AnalysisResult:
-		fmt.Println(output.AnalysisPretty(typed, app.Styles))
-	case model.ScanResult:
-		fmt.Println(output.ScanPretty(typed, app.Styles))
-
-	default:
-		rendered, err := output.JSON(result)
-		if err != nil {
-			return err
-		}
-		fmt.Println(rendered)
-	}
-	return nil
+		return fmt.Sprintf("%+v", result)
+	})
 }

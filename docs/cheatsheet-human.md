@@ -43,7 +43,7 @@ Reads `package.json`, `go.mod`, `requirements.txt`, etc.
 ```bash
 rsx audit                          # current directory
 rsx audit ./path/to/project
-rsx audit --json                   # machine-readable
+rsx audit --format json            # machine-readable (or yaml)
 ```
 
 ---
@@ -98,7 +98,7 @@ Categories scored: `security`, `maintenance`, `activity`, `adoption`,
 ## Output Flags
 
 ```bash
---json       machine-readable JSON
+--format     json|yaml|table output, on every command (--json = --format json)
 --markdown   markdown report (paste into PR/issue)
 --details    full per-repo breakdown (multi-repo analyze)
 --refresh    bypass cache and re-fetch

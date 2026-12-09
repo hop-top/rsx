@@ -35,6 +35,7 @@ type App struct {
 	Aliases *alias.Store
 	Styles  styles.Styles
 	LLM     *llm.Client
+	Viper   *viper.Viper
 }
 
 func NewApp(v *viper.Viper) (*App, error) {
@@ -126,6 +127,7 @@ func newRoot(app *App) *cli.Root {
 
 	// Re-initialize logger with the root viper instance for flag support
 	app.Logger = log.New(root.Viper)
+	app.Viper = root.Viper
 	app.Styles = styles.NewStyles(root.Theme)
 
 	analyzeFlags := analyzeFlagValues{
@@ -153,7 +155,7 @@ func newRoot(app *App) *cli.Root {
 		newConfigCmd(app),
 		root.AliasCmd(app.Aliases),
 		newServeCmd(app),
-		newVersionCmd(),
+		newVersionCmd(app),
 	)
 
 	applyCommandGroups(root)

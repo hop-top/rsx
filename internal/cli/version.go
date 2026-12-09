@@ -1,15 +1,19 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 
 	kitcli "hop.top/kit/go/console/cli"
 	"hop.top/rsx/internal/version"
 )
 
-func newVersionCmd() *cobra.Command {
+type versionInfo struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Built   string `json:"built"`
+}
+
+func newVersionCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "version",
 		Short: "Print version information",
@@ -17,8 +21,9 @@ func newVersionCmd() *cobra.Command {
 			"alias for --version.",
 		Hidden: true,
 		Args:   cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Fprintln(cmd.OutOrStdout(), version.Detailed())
+		RunE: func(cmd *cobra.Command, args []string) error {
+			info := versionInfo{Version: version.Version, Commit: version.Commit, Built: version.Date}
+			return app.emit(cmd, info, func() string { return version.Detailed() })
 		},
 	}
 	kitcli.SetSideEffect(cmd, kitcli.SideEffectRead)

@@ -118,8 +118,10 @@ Categories
   Security         6.9  Security posture and vulnerability evidence
 ```
 
-Use `--json` for machine-readable output and `--markdown` for a compact
-Markdown report.
+Use `--format json` (or `yaml`) for machine-readable output on every
+command, and `--markdown` for a compact Markdown report. `--json` remains a
+shorthand for `--format json` on `analyze`, `audit`, `compare` and
+`policy test`.
 
 ## Exit Codes
 
