@@ -20,7 +20,8 @@ func (failingStore) Get(context.Context, string) (*secret.Secret, error) {
 func (failingStore) List(context.Context, string) ([]string, error) { return nil, nil }
 func (failingStore) Exists(context.Context, string) (bool, error)   { return false, nil }
 func (failingStore) Set(context.Context, string, []byte) error      { return secret.ErrNotSupported }
-func (failingStore) Delete(context.Context, string) error           { return secret.ErrNotSupported }
+
+func (failingStore) Delete(context.Context, string) error { return secret.ErrNotSupported }
 
 // unsetEnv removes name for the test, restoring afterwards. Empty-but-
 // set is not enough: it would still shadow stored values via the env
